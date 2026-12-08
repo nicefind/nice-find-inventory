@@ -42,6 +42,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -958,6 +965,7 @@ export default function Home() {
     setEditingId(null);
     setShowMore(false);
     setShowSell(false);
+    setError("");
     setShowForm(true);
     setSelectedId(null);
   }
@@ -968,6 +976,7 @@ export default function Home() {
     // Folded sections open automatically when they already have data.
     setShowMore(Boolean(item.eraBrand || item.condition || item.completeness || item.source || item.dateBought || item.pickupLocation || item.priceNotes || item.category !== "Other Vintage"));
     setShowSell(Boolean(item.soldPrice || item.soldDate || item.postage || item.fees || item.status === "Sold"));
+    setError("");
     setShowForm(true);
     setSelectedId(null);
   }
@@ -1058,7 +1067,7 @@ export default function Home() {
           </AlertDescription>
         </Alert>
       )}
-      {error && (
+      {error && !showForm && (
         <Alert variant="destructive" className="mt-4">
           <TriangleAlert className="size-4" />
           <AlertTitle>Something went wrong</AlertTitle>
@@ -1076,12 +1085,27 @@ export default function Home() {
         </Alert>
       )}
 
-      {showForm && (
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle>{editingId ? "Edit item" : "Add item"}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
+      <Dialog
+        open={showForm}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowForm(false);
+            setEditingId(null);
+          }
+        }}
+      >
+        <DialogContent className="flex max-h-[92dvh] w-full max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90vh] sm:max-w-2xl">
+          <DialogHeader className="shrink-0 border-b px-6 py-4">
+            <DialogTitle>{editingId ? "Edit item" : "Add item"}</DialogTitle>
+          </DialogHeader>
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4">
+            {error && (
+              <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>Something went wrong</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="item-title">Title *</Label>
               <Input
@@ -1488,21 +1512,21 @@ export default function Home() {
               </AccordionItem>
             </Accordion>
 
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={handleSaveForm}>{editingId ? "Save changes" : "Add item"}</Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowForm(false);
-                  setEditingId(null);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+          <DialogFooter className="mx-0 mb-0 shrink-0">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleSaveForm}>{editingId ? "Save changes" : "Add item"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {selected ? (
         <section className="mt-6">
