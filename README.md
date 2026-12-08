@@ -8,9 +8,12 @@ sold price, profit and listing status on each platform, and copy a tailored
 description for each platform — short with hashtags for Depop, detailed for eBay,
 local pickup front and centre for Marketplace.
 
-There is a dashboard at the top: stock cost, listed value, total sold, sold this
-week, profit so far, and progress toward the **$50,000** goal (about **$962/week**).
-Items listed for 30+ days are flagged as stale.
+The landing screen is the **dashboard**: progress toward the **$50,000** goal
+(about **$962/week**), sold this week vs that pace, sales by month, and the
+next-up queues — needs photo, ready to list, stale (30+ days). Every metric
+and queue is a button that jumps to the matching filtered stock list, and
+stale / recently-sold items are listed as tables you can tap to open the item.
+Other tabs: Stock, Photos, Social.
 
 > **Important:** this app does **NOT** auto-post to Facebook Marketplace,
 > Depop or Instagram. Copy the generated description into each platform

@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  ArrowRight,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -16,7 +19,9 @@ import {
   Plus,
   Search,
   Star,
+  Tag,
   Trash2,
+  TrendingUp,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -60,6 +65,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -336,7 +349,7 @@ export default function Home() {
   const [chip, setChip] = useState<Chip>("all");
   const [catFilter, setCatFilter] = useState("All");
   const [sort, setSort] = useState("newest");
-  const [tab, setTab] = useState<"stock" | "photos" | "social" | "overview">("stock");
+  const [tab, setTab] = useState<"stock" | "photos" | "social" | "dashboard">("dashboard");
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
   const [libraryMissing, setLibraryMissing] = useState(false);
   const [posts, setPosts] = useState<SocialPost[]>([]);
@@ -349,6 +362,11 @@ export default function Home() {
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState<Item>(emptyItem());
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Snapshot of the draft as it was when the form opened, so closing the
+  // modal (Escape / outside tap / X / Cancel) can ask before discarding
+  // unsaved changes instead of silently dropping them.
+  const [formBaseline, setFormBaseline] = useState("");
+  const formDirty = showForm && JSON.stringify(draft) !== formBaseline;
   const [showMore, setShowMore] = useState(false);
   const [showSell, setShowSell] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -523,7 +541,57 @@ export default function Home() {
     const staleCount = items.filter((i) => isStale(i)).length;
     const needsPhoto = items.filter((i) => i.status === "To photograph").length;
     const toList = items.filter((i) => i.status === "To list").length;
-    return { totalStockCost, totalListedValue, totalSold, soldThisWeek, profit, staleCount, soldCount: sold.length, needsPhoto, toList };
+    const listedCount = items.filter((i) => i.status === "Listed").length;
+    const watchingCount = items.filter((i) => i.status === "Watching").length;
+    // Sales by calendar month, last 6 months (real sold dates only — no
+    // invented history, so early months may legitimately be $0).
+    const monthlySold: { label: string; total: number }[] = [];
+    const now = new Date();
+    for (let back = 5; back >= 0; back--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleString("en-AU", { month: "short" });
+      monthlySold.push({
+        label,
+        total: sold
+          .filter((i) => i.soldDate && i.soldDate.startsWith(key))
+          .reduce((s, i) => s + (i.soldPrice || 0), 0),
+      });
+    }
+    // Unsold stock by category: count + asking value.
+    const byCategory = CATEGORIES.map((c) => {
+      const cat = items.filter((i) => i.category === c && i.status !== "Sold");
+      return {
+        category: c,
+        count: cat.length,
+        value: cat.reduce((s, i) => s + (i.askingPrice || 0), 0),
+      };
+    }).filter((c) => c.count > 0);
+    // Where listed stock actually sits, per platform.
+    const byPlatform = PLATFORM_NAMES.map((p) => ({
+      platform: p,
+      count: items.filter((i) => i.platforms[p]?.status === "Listed").length,
+    }));
+    const staleItems = items
+      .filter((i) => isStale(i))
+      .sort((a, b) => (daysListed(b) ?? 0) - (daysListed(a) ?? 0))
+      .slice(0, 5);
+    const needsPhotoItems = items
+      .filter((i) => i.status === "To photograph")
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, 5);
+    const recentSold = [...sold]
+      .sort((a, b) => (b.soldDate || "").localeCompare(a.soldDate || ""))
+      .slice(0, 5);
+    const weeksToGo = totalSold >= GOAL ? 0 : Math.ceil((GOAL - totalSold) / WEEKLY_PACE);
+    const pacePct = Math.min(100, (soldThisWeek / WEEKLY_PACE) * 100);
+    const marginPct = totalSold > 0 ? (profit / totalSold) * 100 : 0;
+    return {
+      totalStockCost, totalListedValue, totalSold, soldThisWeek, profit, staleCount,
+      soldCount: sold.length, needsPhoto, toList, listedCount, watchingCount,
+      monthlySold, byCategory, byPlatform, staleItems, needsPhotoItems, recentSold,
+      weeksToGo, pacePct, marginPct,
+    };
   }, [items]);
 
   const visible = useMemo(() => {
@@ -586,8 +654,7 @@ export default function Home() {
     };
     const ok = await saveItem(toSave);
     if (ok) {
-      setShowForm(false);
-      setEditingId(null);
+      closeForm();
       setDraft(emptyItem());
       toast.success("Item saved");
     }
@@ -961,7 +1028,9 @@ export default function Home() {
   }
 
   function openAdd() {
-    setDraft(emptyItem());
+    const item = emptyItem();
+    setDraft(item);
+    setFormBaseline(JSON.stringify(item));
     setEditingId(null);
     setShowMore(false);
     setShowSell(false);
@@ -972,6 +1041,7 @@ export default function Home() {
 
   function openEdit(item: Item) {
     setDraft(item);
+    setFormBaseline(JSON.stringify(item));
     setEditingId(item.id);
     // Folded sections open automatically when they already have data.
     setShowMore(Boolean(item.eraBrand || item.condition || item.completeness || item.source || item.dateBought || item.pickupLocation || item.priceNotes || item.category !== "Other Vintage"));
@@ -981,11 +1051,46 @@ export default function Home() {
     setSelectedId(null);
   }
 
+  /** Close the form outright (used after a save, or after confirming a discard). */
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setFormBaseline("");
+  }
+
+  /** Close the form, asking first if there are unsaved changes. This is the
+   *  single path for Escape / outside tap / X / Cancel, so dismissing the
+   *  modal can no longer silently drop a half-filled item. */
+  function requestCloseForm() {
+    if (formDirty) {
+      setConfirm({
+        title: "Discard unsaved changes?",
+        description: "You’ve made changes to this item that aren’t saved yet.",
+        actionLabel: "Discard changes",
+        action: () => {
+          closeForm();
+        },
+      });
+      return;
+    }
+    closeForm();
+  }
+
   function jumpToChip(c: Chip) {
+    // Clear search/category so the queue is not hidden behind a stale filter.
+    setSearch("");
+    setCatFilter("All");
     setChip(c);
     setTab("stock");
     setSelectedId(null);
     setShowForm(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  /** Open an item's detail from a dashboard row. */
+  function openItem(id: string) {
+    setSelectedId(id);
+    setActivePlatform("eBay");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1001,13 +1106,16 @@ export default function Home() {
       setTab("social");
       setSelectedId(null);
       setPostDraft(null);
-    } else if (v === "overview") {
-      setTab("overview");
+    } else if (v === "dashboard") {
+      setTab("dashboard");
       setSelectedId(null);
     }
   }
 
   const progressPct = Math.min(100, (dashboard.totalSold / GOAL) * 100);
+  const maxMonthly = Math.max(...dashboard.monthlySold.map((m) => m.total), 1);
+  const maxCategoryValue = Math.max(...dashboard.byCategory.map((c) => c.value), 1);
+  const maxPlatformCount = Math.max(...dashboard.byPlatform.map((p) => p.count), 1);
   const selected = selectedId ? items.find((i) => i.id === selectedId) || null : null;
 
   return (
@@ -1023,23 +1131,30 @@ export default function Home() {
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <Button onClick={openAdd}>
+          <Button size="lg" onClick={openAdd}>
             <Plus /> Add item
           </Button>
         </div>
       </header>
 
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-        <span className="text-base font-semibold">{aud(dashboard.totalSold)} sold</span>
-        <span className="text-muted-foreground">
-          of $50,000 · {progressPct.toFixed(1)}% · {aud(GOAL - dashboard.totalSold)} to go
-        </span>
-        <span className="text-muted-foreground">· target pace {aud(WEEKLY_PACE)} / week</span>
-      </div>
-      <Progress value={progressPct} className="mt-2 h-2" />
+      {/* Slim goal strip on every tab except the dashboard itself, where
+          the goal hero below carries the same numbers in full. */}
+      {tab !== "dashboard" && (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+            <span className="text-base font-semibold">{aud(dashboard.totalSold)} sold</span>
+            <span className="text-muted-foreground">
+              of $50,000 · {progressPct.toFixed(1)}% · {aud(GOAL - dashboard.totalSold)} to go
+            </span>
+            <span className="text-muted-foreground">· target pace {aud(WEEKLY_PACE)} / week</span>
+          </div>
+          <Progress value={progressPct} className="mt-2 h-2" />
+        </>
+      )}
 
       <Tabs value={selected ? "" : tab} onValueChange={handleTabChange} className="mt-5">
         <TabsList className="w-full sm:w-fit">
+          <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
           <TabsTrigger value="stock">Stock</TabsTrigger>
           <TabsTrigger value="photos">
             Photos{unusedLibraryCount > 0 ? ` (${unusedLibraryCount})` : ""}
@@ -1047,7 +1162,6 @@ export default function Home() {
           <TabsTrigger value="social">
             Social{readyPostsCount > 0 ? ` (${readyPostsCount} ready)` : ""}
           </TabsTrigger>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -1074,7 +1188,7 @@ export default function Home() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {dashboard.staleCount > 0 && tab === "overview" && (
+      {dashboard.staleCount > 0 && tab === "dashboard" && (
         <Alert variant="destructive" className="mt-4">
           <TriangleAlert className="size-4" />
           <AlertTitle>Stale stock</AlertTitle>
@@ -1088,10 +1202,7 @@ export default function Home() {
       <Dialog
         open={showForm}
         onOpenChange={(open) => {
-          if (!open) {
-            setShowForm(false);
-            setEditingId(null);
-          }
+          if (!open) requestCloseForm();
         }}
       >
         <DialogContent className="flex max-h-[92dvh] w-full max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90vh] sm:max-w-2xl">
@@ -1122,7 +1233,12 @@ export default function Home() {
                 type="file"
                 accept="image/*"
                 multiple
-                onChange={(e) => handlePhotoFiles(e.target.files)}
+                onChange={(e) => {
+                  void handlePhotoFiles(e.target.files);
+                  // Reset so picking the same file again (e.g. after
+                  // removing it below) fires onChange again.
+                  e.target.value = "";
+                }}
               />
               {uploading && <p className="text-sm text-muted-foreground">Uploading photos…</p>}
             </div>
@@ -1162,7 +1278,7 @@ export default function Home() {
                       }
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={p.url} alt="Library photo" className="aspect-square w-full object-cover" />
+                      <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
                       {inDraft && (
                         <Badge className="absolute top-1 right-1">
                           <Check className="size-3" /> Added
@@ -1187,38 +1303,42 @@ export default function Home() {
                     {i === 0 && <Badge className="absolute top-1 left-1">First</Badge>}
                     <Button
                       variant="destructive"
-                      size="icon-xs"
+                      size="icon-sm"
                       className="absolute top-1 right-1"
                       onClick={() => setDraft({ ...draft, photos: draft.photos.filter((_, j) => j !== i) })}
                       title="Remove photo"
+                      aria-label={`Remove photo ${i + 1}`}
                     >
                       <X />
                     </Button>
                     <span className="absolute bottom-1 left-1 flex gap-1">
                       <Button
                         variant="secondary"
-                        size="icon-xs"
+                        size="icon-sm"
                         disabled={i === 0}
                         onClick={() => moveDraftPhoto(i, -1)}
                         title="Move earlier"
+                        aria-label={`Move photo ${i + 1} earlier`}
                       >
                         <ChevronLeft />
                       </Button>
                       <Button
                         variant="secondary"
-                        size="icon-xs"
+                        size="icon-sm"
                         disabled={i === draft.photos.length - 1}
                         onClick={() => moveDraftPhoto(i, 1)}
                         title="Move later"
+                        aria-label={`Move photo ${i + 1} later`}
                       >
                         <ChevronRight />
                       </Button>
                       {i !== 0 && (
                         <Button
                           variant="secondary"
-                          size="icon-xs"
+                          size="icon-sm"
                           onClick={() => moveDraftPhoto(i, "first")}
                           title="Make first photo"
+                          aria-label={`Make photo ${i + 1} the first photo`}
                         >
                           <Star />
                         </Button>
@@ -1514,13 +1634,7 @@ export default function Home() {
 
           </div>
           <DialogFooter className="mx-0 mb-0 shrink-0">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowForm(false);
-                setEditingId(null);
-              }}
-            >
+            <Button variant="outline" onClick={requestCloseForm}>
               Cancel
             </Button>
             <Button onClick={handleSaveForm}>{editingId ? "Save changes" : "Add item"}</Button>
@@ -1608,7 +1722,7 @@ export default function Home() {
             <>
               <h3 className="mt-6 text-base font-semibold">Sell it</h3>
               <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)} className="mt-2">
-                <TabsList variant="line">
+                <TabsList variant="line" className="w-full overflow-x-auto">
                   {PLATFORM_NAMES.map((p) => (
                     <TabsTrigger key={p} value={p}>
                       {p === "Marketplace" ? "Facebook Marketplace" : p}
@@ -1844,88 +1958,436 @@ export default function Home() {
             </div>
           )}
         </section>
-      ) : tab === "overview" ? (
-        <section className="mt-6">
+      ) : tab === "dashboard" ? (
+        <section className="mt-6 grid gap-4">
+          {/* Goal hero — the whole point of the shop, up top. */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs uppercase tracking-wide">
+                Sold towards the $50,000 goal
+              </CardDescription>
+              <CardTitle className="text-3xl tabular-nums sm:text-4xl">
+                {aud(dashboard.totalSold)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 pt-0">
+              <Progress value={progressPct} className="h-2.5" aria-label={`${progressPct.toFixed(1)}% of goal`} />
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <span className="font-medium">{progressPct.toFixed(1)}% there</span>
+                <span className="text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</span>
+                <span className="text-muted-foreground">
+                  {dashboard.weeksToGo > 0
+                    ? `about ${dashboard.weeksToGo} weeks at the ${aud(WEEKLY_PACE)} / week pace`
+                    : "Goal reached"}
+                </span>
+              </div>
+              <div className="grid gap-1 border-t pt-3">
+                <div className="flex items-baseline justify-between text-sm">
+                  <span className="flex items-center gap-1.5">
+                    <TrendingUp className="size-4 text-primary" /> Sold this week
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {aud(dashboard.soldThisWeek)}
+                    <span className="font-normal text-muted-foreground"> of {aud(WEEKLY_PACE)} pace</span>
+                  </span>
+                </div>
+                <Progress value={dashboard.pacePct} className="h-1.5" aria-label={`${Math.round(dashboard.pacePct)}% of weekly pace`} />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* KPI cards — every one is a button into the matching stock list. */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("all")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("all");
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs uppercase tracking-wide">Stock cost</CardDescription>
-                <CardTitle className="text-2xl">{aud(dashboard.totalStockCost)}</CardTitle>
+                <CardTitle className="text-2xl tabular-nums">{aud(dashboard.totalStockCost)}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">cost of unsold stock</CardContent>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>
+                  cost of {items.filter((i) => i.status !== "Sold").length} unsold item
+                  {items.filter((i) => i.status !== "Sold").length === 1 ? "" : "s"}
+                </span>
+                <ArrowRight className="size-3.5" />
+              </CardContent>
             </Card>
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("listed")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("listed");
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs uppercase tracking-wide">Listed value</CardDescription>
-                <CardTitle className="text-2xl">{aud(dashboard.totalListedValue)}</CardTitle>
+                <CardTitle className="text-2xl tabular-nums">{aud(dashboard.totalListedValue)}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">asking prices of listed items</CardContent>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>asking prices of {dashboard.listedCount} listed item{dashboard.listedCount === 1 ? "" : "s"}</span>
+                <ArrowRight className="size-3.5" />
+              </CardContent>
             </Card>
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("sold")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("sold");
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs uppercase tracking-wide">Total sold</CardDescription>
-                <CardTitle className="text-2xl">{aud(dashboard.totalSold)}</CardTitle>
+                <CardTitle className="text-2xl tabular-nums">{aud(dashboard.totalSold)}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">of the $50,000 goal</CardContent>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>
+                  {dashboard.soldCount} sale{dashboard.soldCount === 1 ? "" : "s"}
+                  {dashboard.soldCount > 0 ? ` · avg ${aud(dashboard.totalSold / dashboard.soldCount)}` : ""}
+                </span>
+                <ArrowRight className="size-3.5" />
+              </CardContent>
             </Card>
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("sold")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("sold");
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs uppercase tracking-wide">Sold this week</CardDescription>
-                <CardTitle className="text-2xl">{aud(dashboard.soldThisWeek)}</CardTitle>
+                <CardTitle className="text-2xl tabular-nums">{aud(dashboard.soldThisWeek)}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">sales dated within the last 7 days</CardContent>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>sales dated within the last 7 days</span>
+                <ArrowRight className="size-3.5" />
+              </CardContent>
             </Card>
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("sold")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("sold");
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs uppercase tracking-wide">Profit</CardDescription>
-                <CardTitle className="text-2xl">{aud(dashboard.profit)}</CardTitle>
+                <CardTitle className="text-2xl tabular-nums">{aud(dashboard.profit)}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">on sold items, after postage and fees</CardContent>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>
+                  on sold items, after postage and fees
+                  {dashboard.totalSold > 0 ? ` · ${dashboard.marginPct.toFixed(0)}% margin` : ""}
+                </span>
+                <ArrowRight className="size-3.5" />
+              </CardContent>
             </Card>
-            <Card>
+            <Card
+              className="cursor-pointer transition-shadow hover:shadow-md"
+              onClick={() => jumpToChip("stale")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") jumpToChip("stale");
+              }}
+            >
               <CardHeader className="pb-2">
-                <CardDescription className="text-xs uppercase tracking-wide">Goal: $50,000</CardDescription>
-                <CardTitle className="text-2xl">{progressPct.toFixed(1)}%</CardTitle>
+                <CardDescription className="text-xs uppercase tracking-wide">Needs attention</CardDescription>
+                <CardTitle className="text-2xl tabular-nums">{dashboard.staleCount}</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-2 pt-0">
-                <Progress value={progressPct} className="h-2" />
-                <p className="text-xs text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</p>
+              <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                <span>stale — listed 30+ days</span>
+                <ArrowRight className="size-3.5" />
               </CardContent>
             </Card>
           </div>
-          <h2 className="mt-8 text-lg font-semibold">Next up</h2>
-          <div className="mt-3 grid gap-2">
-            <Button
-              variant="outline"
-              className="h-auto w-full justify-between py-3"
-              onClick={() => jumpToChip("needs-photo")}
-            >
-              <span>Needs photo</span>
-              <Badge>{dashboard.needsPhoto}</Badge>
-            </Button>
-            <Button
-              variant="outline"
-              className="h-auto w-full justify-between py-3"
-              onClick={() => jumpToChip("to-list")}
-            >
-              <span>Ready to list</span>
-              <Badge>{dashboard.toList}</Badge>
-            </Button>
-            <Button
-              variant="outline"
-              className="h-auto w-full justify-between py-3"
-              onClick={() => jumpToChip("stale")}
-            >
-              <span>Stale (30+ days)</span>
-              <Badge>{dashboard.staleCount}</Badge>
-            </Button>
+
+          {/* Sales chart + next up, side by side on desktop. */}
+          <div className="grid gap-4 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <CardHeader>
+                <CardTitle>Sales — last 6 months</CardTitle>
+                <CardDescription>
+                  Sold price by sold date. {dashboard.totalSold === 0 ? "Nothing sold yet — the bars fill in as sales land." : ""}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex h-36 items-end gap-2 sm:gap-3" role="img" aria-label={`Sales by month: ${dashboard.monthlySold.map((m) => `${m.label} ${aud(m.total)}`).join(", ")}`}>
+                  {dashboard.monthlySold.map((m) => (
+                    <div key={m.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                      <span className="text-[11px] font-medium tabular-nums">
+                        {m.total > 0 ? aud(m.total) : ""}
+                      </span>
+                      <div
+                        className="w-full max-w-10 rounded-t-md bg-primary transition-all"
+                        style={{ height: `${Math.max(2, (m.total / maxMonthly) * 100)}%` }}
+                        title={`${m.label}: ${aud(m.total)}`}
+                      />
+                      <span className="text-xs text-muted-foreground">{m.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Next up</CardTitle>
+                <CardDescription>Tap a queue to open that stock list.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2 pt-0">
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-between py-3"
+                  onClick={() => jumpToChip("needs-photo")}
+                >
+                  <span className="flex items-center gap-2">
+                    <Camera className="size-4 text-muted-foreground" /> Needs photo
+                  </span>
+                  <Badge>{dashboard.needsPhoto}</Badge>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-between py-3"
+                  onClick={() => jumpToChip("to-list")}
+                >
+                  <span className="flex items-center gap-2">
+                    <Tag className="size-4 text-muted-foreground" /> Ready to list
+                  </span>
+                  <Badge>{dashboard.toList}</Badge>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-between py-3"
+                  onClick={() => jumpToChip("stale")}
+                >
+                  <span className="flex items-center gap-2">
+                    <Clock className="size-4 text-muted-foreground" /> Stale (30+ days)
+                  </span>
+                  <Badge variant={dashboard.staleCount > 0 ? "default" : "secondary"}>
+                    {dashboard.staleCount}
+                  </Badge>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-between py-3"
+                  onClick={() => jumpToChip("listed")}
+                >
+                  <span>Listed now</span>
+                  <Badge variant="secondary">{dashboard.listedCount}</Badge>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-between py-3"
+                  onClick={() => jumpToChip("all")}
+                >
+                  <span>Watching</span>
+                  <Badge variant="secondary">{dashboard.watchingCount}</Badge>
+                </Button>
+              </CardContent>
+            </Card>
           </div>
-          <div className="mt-6">
+
+          {/* Where the stock sits: by category and by platform. */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Stock by category</CardTitle>
+                <CardDescription>Unsold items, by asking value.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 pt-0">
+                {dashboard.byCategory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No unsold stock yet.</p>
+                ) : (
+                  dashboard.byCategory.map((c) => (
+                    <button
+                      key={c.category}
+                      type="button"
+                      className="grid gap-1 text-left"
+                      onClick={() => {
+                        setCatFilter(c.category);
+                        setChip("all");
+                        setTab("stock");
+                        setSelectedId(null);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      title={`Show ${c.category} in Stock`}
+                    >
+                      <span className="flex items-baseline justify-between text-sm">
+                        <span className="font-medium">{c.category}</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {c.count} item{c.count === 1 ? "" : "s"} · {aud(c.value)}
+                        </span>
+                      </span>
+                      <span className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full rounded-full bg-primary"
+                          style={{ width: `${Math.max(3, (c.value / maxCategoryValue) * 100)}%` }}
+                        />
+                      </span>
+                    </button>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Where it&apos;s listed</CardTitle>
+                <CardDescription>Items with a live listing on each platform.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 pt-0">
+                {dashboard.byPlatform.map((p) => (
+                  <div key={p.platform} className="grid gap-1">
+                    <span className="flex items-baseline justify-between text-sm">
+                      <span className="font-medium">
+                        {p.platform === "Marketplace" ? "Facebook Marketplace" : p.platform}
+                      </span>
+                      <span className="text-muted-foreground tabular-nums">
+                        {p.count} listed
+                      </span>
+                    </span>
+                    <span className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full bg-primary"
+                        style={{ width: `${Math.max(p.count > 0 ? 3 : 0, (p.count / maxPlatformCount) * 100)}%` }}
+                      />
+                    </span>
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">
+                  Listings are still created on each platform by hand — this just shows where stock already sits.
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Attention tables — tap a row to open the item. */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Stale listings</CardTitle>
+              <CardDescription>
+                Listed 30+ days with no sale. Consider a price drop, new photos, or relisting.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {dashboard.staleItems.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing stale — no listed item is 30+ days old.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item</TableHead>
+                      <TableHead className="text-right">Listed</TableHead>
+                      <TableHead className="text-right">Asking</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {dashboard.staleItems.map((item) => (
+                      <TableRow
+                        key={item.id}
+                        className="cursor-pointer"
+                        onClick={() => openItem(item.id)}
+                      >
+                        <TableCell className="max-w-0 truncate font-medium">{item.title}</TableCell>
+                        <TableCell className="text-right tabular-nums">{daysListed(item)} days</TableCell>
+                        <TableCell className="text-right tabular-nums">{aud(item.askingPrice)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              {dashboard.staleCount > dashboard.staleItems.length && (
+                <Button variant="link" className="mt-2 px-0" onClick={() => jumpToChip("stale")}>
+                  See all {dashboard.staleCount} stale items <ArrowRight className="size-3.5" />
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Recently sold</CardTitle>
+              <CardDescription>Latest sales, most recent first.</CardDescription>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {dashboard.recentSold.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No sales recorded yet.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item</TableHead>
+                      <TableHead className="text-right">Sold</TableHead>
+                      <TableHead className="text-right">Price</TableHead>
+                      <TableHead className="text-right">Profit</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {dashboard.recentSold.map((item) => (
+                      <TableRow
+                        key={item.id}
+                        className="cursor-pointer"
+                        onClick={() => openItem(item.id)}
+                      >
+                        <TableCell className="max-w-0 truncate font-medium">{item.title}</TableCell>
+                        <TableCell className="text-right tabular-nums">{item.soldDate || "—"}</TableCell>
+                        <TableCell className="text-right tabular-nums">{aud(item.soldPrice)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{aud(realisedProfit(item))}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          {loaded && items.length === 0 && (
+            <Card className="border-dashed">
+              <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+                <h2 className="text-lg font-semibold">Your inventory is empty</h2>
+                <p className="text-sm text-muted-foreground">
+                  Add your first item, or load the two sample finds so you can see the layout.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={openAdd}>
+                    <Plus /> Add first item
+                  </Button>
+                  <Button variant="outline" onClick={loadSamples}>
+                    Load 2 sample items
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={openAdd}>
+              <Plus /> Add item
+            </Button>
             <Button variant="outline" onClick={exportCsv} disabled={items.length === 0}>
               <Download /> Export CSV
             </Button>
+            <Button variant="outline" onClick={() => jumpToChip("all")}>
+              View all stock <ArrowRight className="size-4" />
+            </Button>
           </div>
         </section>
+
       ) : tab === "social" ? (
         <section className="mt-6">
           <h2 className="text-xl font-semibold tracking-tight">Social — Instagram posts</h2>
@@ -1989,7 +2451,7 @@ export default function Home() {
                               title="Use this photo for the post"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={u} alt="Post photo option" className="aspect-square w-full object-cover" />
+                              <img src={u} alt="Post photo option" loading="lazy" className="aspect-square w-full object-cover" />
                               {postDraft.photoUrl === u && (
                                 <Badge className="absolute top-1 right-1">
                                   <Check className="size-3" /> Photo
@@ -2105,10 +2567,20 @@ export default function Home() {
             {sortedPosts.map((p) => (
               <Card
                 key={p.id}
-                className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md"
+                className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                role="button"
+                tabIndex={0}
+                aria-label={`Edit post: ${p.itemTitle || p.caption.split("\n")[0] || "Untitled post"}`}
                 onClick={() => {
                   setPostDraft(p);
                   window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setPostDraft(p);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }
                 }}
               >
                 {p.photoUrl && (
@@ -2116,6 +2588,7 @@ export default function Home() {
                   <img
                     src={p.photoUrl}
                     alt={p.itemTitle || "Post photo"}
+                    loading="lazy"
                     className="aspect-[4/3] w-full object-cover"
                   />
                 )}
@@ -2186,7 +2659,7 @@ export default function Home() {
               return (
                 <span key={p.id} className="relative overflow-hidden rounded-lg border">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.url} alt="Library photo" className="aspect-square w-full object-cover" />
+                  <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
                   {used && (
                     <Badge variant="secondary" className="absolute top-1 right-1">
                       Used
@@ -2194,10 +2667,11 @@ export default function Home() {
                   )}
                   <Button
                     variant="destructive"
-                    size="icon-xs"
+                    size="icon-sm"
                     className="absolute right-1 bottom-1"
                     onClick={() => deleteLibraryPhoto(p)}
                     title="Remove from library"
+                    aria-label="Remove photo from library"
                   >
                     <X />
                   </Button>
@@ -2311,8 +2785,19 @@ export default function Home() {
 
           {loaded && visible.length === 0 && items.length > 0 && (
             <Card className="mt-6 border-dashed">
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                No items match those filters. Try clearing the search or filters.
+              <CardContent className="grid justify-items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+                <p>No items match those filters. Try clearing the search or filters.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearch("");
+                    setChip("all");
+                    setCatFilter("All");
+                  }}
+                >
+                  Clear search &amp; filters
+                </Button>
               </CardContent>
             </Card>
           )}
@@ -2324,11 +2809,22 @@ export default function Home() {
               return (
                 <Card
                   key={item.id}
-                  className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md"
+                  className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${item.title}`}
                   onClick={() => {
                     setSelectedId(item.id);
                     setActivePlatform("eBay");
                     window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(item.id);
+                      setActivePlatform("eBay");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
                   }}
                 >
                   {item.photos.length > 0 && (
@@ -2336,6 +2832,7 @@ export default function Home() {
                     <img
                       src={item.photos[0]}
                       alt={item.title}
+                      loading="lazy"
                       className="aspect-[4/3] w-full object-cover"
                     />
                   )}
