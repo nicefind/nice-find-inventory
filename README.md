@@ -234,6 +234,34 @@ the Ice-Busters 1985 Lanard sno-cone maker ($20, Modbury Heights) and the
 5 vintage Coca-Cola Yo Yos ($25) as **Watching** items. They are clearly marked
 **Sample** and you can delete them at any time.
 
+## Public storefront (`/shop`)
+
+The public-facing Nice Find site lives in the same repo, under `/shop` —
+it is a showcase, not a shop with a checkout. It shows the listings and
+links out to eBay / Facebook Marketplace / Depop to buy. No cart, no
+payment, nothing sold on this site.
+
+- Routes: `/shop` (home + ReUI-style shop hero, rebuilt with the shadcn/ui
+  we already use — no ReUI install), `/shop/all` (search + category / era /
+  platform filters), `/shop/[slug]` (item detail), `/shop/about` (how
+  buying works).
+- Data: `lib/public-listings.ts` is the catalogue — today it is Mitch's
+  real Dec 2026 Marketplace listings (six available, two coming soon)
+  written out by hand, with their real platform links. It exposes only
+  public fields: no cost, no supplier, nothing private.
+- eBay swap: `lib/ebay-public.ts` has `fetchEbayListings()` ready — Browse
+  API search by seller username, server-side, read-only app token, cached
+  for an hour. Once the eBay developer account is approved, set
+  `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` and `EBAY_SELLER_USERNAME`
+  (production keyset) and swap the body of `getPublicListings()` to merge
+  it with the Marketplace/Depop rows. The pages don't change.
+- Photos: listings render `photos[0]` when present. There are no real
+  item photos in the repo yet, so cards show an honest "Photo coming
+  soon" tile — no fake or generated images. Wire real Supabase photo URLs
+  (or eBay image URLs) into `photos` and the real photos appear.
+- Gate: `/shop` and the logo file are exempt in `middleware.ts`. The
+  private app (`/`, `/login`, all `/api/*`) stays behind the passcode.
+
 ## Export / backup
 
 Click **Export CSV** at any time to download all items as a spreadsheet
