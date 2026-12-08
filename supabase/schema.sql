@@ -84,6 +84,43 @@ grant select, insert, update, delete on public.library_photos to anon;
 grant select, insert, update, delete on public.library_photos to authenticated;
 grant all on public.library_photos to service_role;
 
+-- Social posts (Nov 2026): Instagram posts planned and drafted in the app,
+-- linked to an item. Planning only — the app never auto-posts to Instagram.
+-- Re-run this whole file to add the table to an existing project; it is
+-- safe to run twice.
+create table if not exists public.social_posts (
+  id uuid primary key default gen_random_uuid(),
+  item_id text not null default '',
+  item_title text not null default '',
+  photo_url text not null default '',
+  caption text not null default '',
+  hashtags text not null default '',
+  status text not null default 'Idea',
+  scheduled_date date,
+  created_at timestamptz not null default now()
+);
+
+alter table public.social_posts enable row level security;
+
+drop policy if exists "Allow all for anon" on public.social_posts;
+create policy "Allow all for anon"
+  on public.social_posts
+  for all
+  to anon
+  using (true)
+  with check (true);
+
+grant select, insert, update, delete on public.social_posts to anon;
+grant select, insert, update, delete on public.social_posts to authenticated;
+grant all on public.social_posts to service_role;
+
+-- eBay drafts (Dec 2026): the eBay offer ID and draft status for an item.
+-- The draft flow writes these; the app shows the draft and the Publish
+-- button from them. Safe to run twice.
+alter table public.items
+  add column if not exists ebay_offer_id text not null default '',
+  add column if not exists ebay_draft_status text not null default '';
+
 -- Public read + anon upload/delete for the item-photos bucket.
 drop policy if exists "Public read item-photos" on storage.objects;
 create policy "Public read item-photos"

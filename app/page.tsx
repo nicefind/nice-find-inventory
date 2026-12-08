@@ -11,9 +11,12 @@ import {
   earliestListedDate,
   emptyItem,
   emptyPlatforms,
+  emptySocialPost,
   isStale,
   newItemId,
   newLibraryId,
+  newSocialPostId,
+  POST_STATUSES,
   potentialProfit,
   realisedProfit,
   type Category,
@@ -23,13 +26,17 @@ import {
   type PlatformInfo,
   type PlatformName,
   type PlatformStatus,
+  type PostStatus,
+  type SocialPost,
 } from "../lib/types";
 import { deletePhotoFromSupabase, getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "../lib/supabase";
 import { resizeImageFile } from "../lib/images";
-import { platformDescription, platformHint } from "../lib/platformCopy";
+import { platformDescription, platformHint, instagramHashtags } from "../lib/platformCopy";
+import { draftInstagramCaption } from "../lib/socialCopy";
 
 const LOCAL_KEY = "nice-find-items-v1";
 const LOCAL_LIBRARY_KEY = "nice-find-library-v1";
+const LOCAL_SOCIAL_KEY = "nice-find-social-v1";
 const GOAL = 50000;
 const WEEKLY_PACE = 962;
 
@@ -92,6 +99,34 @@ function sampleItems(): Item[] {
 }
 
 // Supabase rows use snake_case; the app uses camelCase.
+function fromSocialRow(row: Record<string, unknown>): SocialPost {
+  return {
+    id: String(row.id ?? newSocialPostId()),
+    itemId: String(row.item_id ?? ""),
+    itemTitle: String(row.item_title ?? ""),
+    photoUrl: String(row.photo_url ?? ""),
+    caption: String(row.caption ?? ""),
+    hashtags: String(row.hashtags ?? ""),
+    status: (row.status as PostStatus) || "Idea",
+    scheduledDate: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+function toSocialRow(post: SocialPost): Record<string, unknown> {
+  return {
+    id: post.id,
+    item_id: post.itemId,
+    item_title: post.itemTitle,
+    photo_url: post.photoUrl,
+    caption: post.caption,
+    hashtags: post.hashtags,
+    status: post.status,
+    scheduled_date: post.scheduledDate || null,
+    created_at: post.createdAt,
+  };
+}
+
 function fromRow(row: Record<string, unknown>): Item {
   const platforms = (row.platforms as Record<string, PlatformInfo> | null) || {};
   const merged = emptyPlatforms();
@@ -121,11 +156,17 @@ function fromRow(row: Record<string, unknown>): Item {
     platforms: merged,
     photos: Array.isArray(row.photos) ? (row.photos as string[]) : [],
     isSample: Boolean(row.is_sample ?? false),
+    ebayOfferId: String(row.ebay_offer_id ?? ""),
+    ebayDraftStatus: (row.ebay_draft_status as "" | "draft" | "published") || "",
   };
 }
 
 function toRow(item: Item): Record<string, unknown> {
-  return {
+  // The eBay columns only go out once they have a value. On an old schema
+  // (before supabase/schema.sql is re-run) those columns do not exist yet,
+  // and including them would make every save fail — so a plain item save
+  // keeps working until Mitch runs the schema update.
+  const row: Record<string, unknown> = {
     id: item.id,
     title: item.title,
     description: item.description,
@@ -149,6 +190,11 @@ function toRow(item: Item): Record<string, unknown> {
     photos: item.photos,
     is_sample: item.isSample,
   };
+  if (item.ebayOfferId || item.ebayDraftStatus) {
+    row.ebay_offer_id = item.ebayOfferId;
+    row.ebay_draft_status = item.ebayDraftStatus;
+  }
+  return row;
 }
 
 // Today's date in local YYYY-MM-DD, for defaulting a sold date.
@@ -191,6 +237,20 @@ function listedCount(item: Item): number {
 
 type Chip = "all" | "needs-photo" | "to-list" | "listed" | "sold" | "stale";
 
+// eBay connection as reported by /api/ebay/status (booleans only, no secrets).
+interface EbayStatus {
+  configured: boolean;
+  environment: string;
+  connected: boolean;
+  error?: string;
+}
+
+interface EbayFees {
+  total: number;
+  currency: string;
+  lines: { type: string; value: number }[];
+}
+
 const CHIPS: { id: Chip; label: string }[] = [
   { id: "all", label: "All" },
   { id: "needs-photo", label: "Needs photo" },
@@ -208,9 +268,12 @@ export default function Home() {
   const [chip, setChip] = useState<Chip>("all");
   const [catFilter, setCatFilter] = useState("All");
   const [sort, setSort] = useState("newest");
-  const [tab, setTab] = useState<"stock" | "photos" | "overview">("stock");
+  const [tab, setTab] = useState<"stock" | "photos" | "social" | "overview">("stock");
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
   const [libraryMissing, setLibraryMissing] = useState(false);
+  const [posts, setPosts] = useState<SocialPost[]>([]);
+  const [socialMissing, setSocialMissing] = useState(false);
+  const [postDraft, setPostDraft] = useState<SocialPost | null>(null);
   const [uploadingLibrary, setUploadingLibrary] = useState(false);
   const [showLibraryPicker, setShowLibraryPicker] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -222,6 +285,11 @@ export default function Home() {
   const [showSell, setShowSell] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
   const [uploading, setUploading] = useState(false);
+  // eBay listing (sandbox in v1): connection status, draft fees, action state.
+  const [ebayStatus, setEbayStatus] = useState<EbayStatus | null>(null);
+  const [ebayFees, setEbayFees] = useState<EbayFees | null>(null);
+  const [ebayBusy, setEbayBusy] = useState(false);
+  const [ebayMsg, setEbayMsg] = useState("");
 
   // Load items once.
   useEffect(() => {
@@ -253,12 +321,26 @@ export default function Home() {
             createdAt: String((r as Record<string, unknown>).created_at ?? new Date().toISOString()),
           })));
         }
+        // Social posts live in their own table (added with the Social tab).
+        // If it is not there yet, the schema has not been re-run — say so
+        // in the Social tab.
+        const { data: social, error: socialErr } = await supabase
+          .from("social_posts")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (socialErr) {
+          setSocialMissing(true);
+        } else {
+          setPosts((social || []).map((r) => fromSocialRow(r as Record<string, unknown>)));
+        }
       } else {
         try {
           const raw = localStorage.getItem(LOCAL_KEY);
           if (raw) setItems(JSON.parse(raw) as Item[]);
           const rawLib = localStorage.getItem(LOCAL_LIBRARY_KEY);
           if (rawLib) setLibrary(JSON.parse(rawLib) as LibraryPhoto[]);
+          const rawSocial = localStorage.getItem(LOCAL_SOCIAL_KEY);
+          if (rawSocial) setPosts(JSON.parse(rawSocial) as SocialPost[]);
         } catch {
           setItems([]);
         }
@@ -288,12 +370,72 @@ export default function Home() {
     }
   }, [library, loaded]);
 
+  // Local demo mode: persist social posts too.
+  useEffect(() => {
+    if (!loaded || isSupabaseConfigured) return;
+    try {
+      localStorage.setItem(LOCAL_SOCIAL_KEY, JSON.stringify(posts));
+    } catch {
+      // localStorage full — posts still work in memory.
+    }
+  }, [posts, loaded]);
+
+  // eBay: check the connection once (keys set? does the saved sign-in work?).
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/ebay/status");
+        setEbayStatus((await res.json()) as EbayStatus);
+      } catch {
+        setEbayStatus({ configured: false, environment: "sandbox", connected: false, error: "Could not reach the app." });
+      }
+    })();
+  }, []);
+
+  // eBay: when the open item has a draft, fetch what eBay would charge.
+  const selectedEbayOfferId = selectedId
+    ? items.find((i) => i.id === selectedId)?.ebayOfferId || ""
+    : "";
+  const selectedEbayDraftStatus = selectedId
+    ? items.find((i) => i.id === selectedId)?.ebayDraftStatus || ""
+    : "";
+  useEffect(() => {
+    if (selectedEbayDraftStatus !== "draft" || !selectedEbayOfferId) {
+      setEbayFees(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/ebay/fees?offerId=${encodeURIComponent(selectedEbayOfferId)}`);
+        const data = await res.json();
+        if (!cancelled) setEbayFees(res.ok ? (data.fees as EbayFees) : null);
+      } catch {
+        if (!cancelled) setEbayFees(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEbayOfferId, selectedEbayDraftStatus]);
+
   // URLs already attached to an item, so the library can mark them "Used".
   const usedPhotoUrls = useMemo(
     () => new Set(items.flatMap((i) => i.photos)),
     [items],
   );
   const unusedLibraryCount = library.filter((p) => !usedPhotoUrls.has(p.url)).length;
+  const readyPostsCount = posts.filter((p) => p.status === "Ready").length;
+
+  // Social posts, soonest scheduled first; unscheduled after, newest first.
+  const sortedPosts = useMemo(() => {
+    return [...posts].sort((a, b) => {
+      if (a.scheduledDate && b.scheduledDate) return a.scheduledDate.localeCompare(b.scheduledDate);
+      if (a.scheduledDate) return -1;
+      if (b.scheduledDate) return 1;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [posts]);
 
   const dashboard = useMemo(() => {
     const unsold = items.filter((i) => i.status !== "Sold");
@@ -426,6 +568,68 @@ export default function Home() {
     if (ok) setSelectedId(item.id);
   }
 
+  /** Patch one item in local state (the eBay API routes already saved it
+   *  to Supabase — this just keeps the screen in step). */
+  function patchItem(id: string, patch: Partial<Item>) {
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  }
+
+  /** Send this item to eBay as a draft. Nothing goes live — the draft
+   *  sits unpublished on eBay until Mitch taps "Publish on eBay". */
+  async function sendEbayDraft(item: Item) {
+    setEbayBusy(true);
+    setEbayMsg("");
+    try {
+      const res = await fetch("/api/ebay/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: item.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEbayMsg(data.error || "Could not send the draft to eBay.");
+        return;
+      }
+      patchItem(item.id, { ebayOfferId: data.offerId, ebayDraftStatus: "draft" });
+    } catch {
+      setEbayMsg("Could not reach the app — check your connection and try again.");
+    } finally {
+      setEbayBusy(false);
+    }
+  }
+
+  /** Publish the eBay draft — the one step that makes the listing live.
+   *  Only ever runs from an explicit tap, after a confirm. */
+  async function publishEbay(item: Item) {
+    if (!window.confirm(`Publish this draft on eBay at ${aud(item.askingPrice)}? Buyers will see it straight away.`)) return;
+    setEbayBusy(true);
+    setEbayMsg("");
+    try {
+      const res = await fetch("/api/ebay/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: item.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEbayMsg(data.error || "Could not publish the draft on eBay.");
+        return;
+      }
+      patchItem(item.id, {
+        ebayDraftStatus: "published",
+        platforms: {
+          ...item.platforms,
+          eBay: { status: "Listed", listedDate: todayLocal(), url: data.listingUrl },
+        },
+      });
+      if (data.warning) setEbayMsg(data.warning);
+    } catch {
+      setEbayMsg("Could not reach the app — check your connection and try again.");
+    } finally {
+      setEbayBusy(false);
+    }
+  }
+
   async function handlePhotoFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setUploading(true);
@@ -521,6 +725,59 @@ export default function Home() {
       }
     }
     setLibrary((prev) => prev.filter((p) => p.id !== photo.id));
+  }
+
+  /** Save a social post (insert or update). */
+  async function savePost(post: SocialPost) {
+    const supabase = getSupabase();
+    if (supabase) {
+      if (socialMissing) {
+        setError("Social posts table not found — re-run supabase/schema.sql in Supabase (SQL Editor), then reload.");
+        return false;
+      }
+      const { error: err } = await supabase.from("social_posts").upsert(toSocialRow(post));
+      if (err) {
+        setError(`Could not save post to Supabase: ${err.message}`);
+        return false;
+      }
+    }
+    setPosts((prev) => {
+      const exists = prev.some((p) => p.id === post.id);
+      return exists ? prev.map((p) => (p.id === post.id ? post : p)) : [post, ...prev];
+    });
+    return true;
+  }
+
+  async function deletePost(post: SocialPost) {
+    if (!window.confirm(`Delete this post draft${post.itemTitle ? ` for “${post.itemTitle}”` : ""}? This cannot be undone.`)) return;
+    const supabase = getSupabase();
+    if (supabase) {
+      const { error: err } = await supabase.from("social_posts").delete().eq("id", post.id);
+      if (err) {
+        setError(`Could not delete post from Supabase: ${err.message}`);
+        return;
+      }
+    }
+    setPosts((prev) => prev.filter((p) => p.id !== post.id));
+    setPostDraft(null);
+  }
+
+  /** Start a post from an item: pre-fills its first photo, a caption draft
+   *  and hashtags from the item's details. Nothing is published. */
+  function createPostFromItem(item: Item) {
+    const post: SocialPost = {
+      ...emptySocialPost(),
+      itemId: item.id,
+      itemTitle: item.title,
+      photoUrl: item.photos[0] || "",
+      caption: draftInstagramCaption(item),
+      hashtags: instagramHashtags(item),
+      status: "Idea",
+    };
+    setPostDraft(post);
+    setTab("social");
+    setSelectedId(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function loadSamples() {
@@ -623,6 +880,7 @@ export default function Home() {
       <div className="tabs" role="tablist" aria-label="Sections">
         <button className={tab === "stock" && !selected ? "active" : ""} onClick={() => { setTab("stock"); setSelectedId(null); }}>Stock</button>
         <button className={tab === "photos" && !selected ? "active" : ""} onClick={() => { setTab("photos"); setSelectedId(null); }}>Photos{unusedLibraryCount > 0 ? ` (${unusedLibraryCount})` : ""}</button>
+        <button className={tab === "social" && !selected ? "active" : ""} onClick={() => { setTab("social"); setSelectedId(null); setPostDraft(null); }}>Social{readyPostsCount > 0 ? ` (${readyPostsCount} ready)` : ""}</button>
         <button className={tab === "overview" ? "active" : ""} onClick={() => { setTab("overview"); setSelectedId(null); }}>Overview</button>
       </div>
 
@@ -880,17 +1138,84 @@ export default function Home() {
                   </button>
                   {info.url && <a href={info.url} target="_blank" rel="noreferrer">Open listing ↗</a>}
                 </div>
+                {p === "eBay" && (
+                  <div style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+                    <h4>eBay listing</h4>
+                    {ebayStatus === null ? (
+                      <p className="hint">Checking eBay…</p>
+                    ) : !ebayStatus.configured ? (
+                      <p className="hint">eBay isn’t connected yet. Add the eBay keys in Vercel env vars — see the README, “eBay listing”. Sandbox only for now.</p>
+                    ) : !ebayStatus.connected ? (
+                      <>
+                        <p className="hint">eBay keys are set, but the connection didn’t work{ebayStatus.error ? `: ${ebayStatus.error}` : "."}</p>
+                        <div className="row">
+                          <a className="btn small" href="/api/ebay/auth">Connect eBay</a>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="hint">eBay connected ({ebayStatus.environment === "sandbox" ? "sandbox — test listings only" : "production"}).</p>
+                        {selected.ebayDraftStatus === "draft" && selected.ebayOfferId ? (
+                          <>
+                            <p className="meta">Draft on eBay — offer {selected.ebayOfferId}. Not live yet, buyers can’t see it.</p>
+                            {ebayFees ? (
+                              <p className="meta">eBay fees: about {aud(ebayFees.total)}{ebayFees.lines.length > 0 ? ` (${ebayFees.lines.map((l) => `${l.type.replace(/_/g, " ").toLowerCase()}: ${aud(l.value)}`).join(", ")})` : ""}</p>
+                            ) : (
+                              <p className="hint">Checking fees…</p>
+                            )}
+                            <div className="row">
+                              <button className="btn primary small" disabled={ebayBusy} onClick={() => publishEbay(selected)}>
+                                {ebayBusy ? "Publishing…" : "Publish on eBay"}
+                              </button>
+                              <button className="btn small" disabled={ebayBusy} onClick={() => sendEbayDraft(selected)}>Send a fresh draft</button>
+                            </div>
+                          </>
+                        ) : selected.ebayDraftStatus === "published" ? (
+                          <p className="meta">Live on eBay — the listing link is in the URL box above.</p>
+                        ) : (
+                          <>
+                            {!isSupabaseConfigured && <p className="hint">Set up Supabase first — drafts need it.</p>}
+                            <div className="row">
+                              <button
+                                className="btn small"
+                                disabled={ebayBusy || !isSupabaseConfigured || selected.askingPrice <= 0 || selected.photos.filter((u) => u.startsWith("http")).length === 0}
+                                onClick={() => sendEbayDraft(selected)}
+                              >
+                                {ebayBusy ? "Sending draft…" : "Send to eBay (draft)"}
+                              </button>
+                            </div>
+                            {selected.askingPrice <= 0 && <p className="hint">Set an asking price first — eBay needs a price.</p>}
+                            {selected.photos.filter((u) => u.startsWith("http")).length === 0 && <p className="hint">Add a photo first — eBay needs a photo link.</p>}
+                          </>
+                        )}
+                        {ebayMsg && <p className="hint" style={{ color: "var(--accent)" }}>{ebayMsg}</p>}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })()}
 
           <div className="sticky-bar">
             <button className="btn" onClick={() => openEdit(selected)}>Edit</button>
+            <button className="btn" onClick={() => createPostFromItem(selected)}>Create post</button>
             {selected.status !== "Sold" && (
               <button className="btn sold-btn" onClick={() => markAsSold(selected)}>Mark as sold</button>
             )}
             <button className="btn danger" onClick={() => handleDelete(selected.id, selected.title)}>Delete</button>
           </div>
+          {posts.filter((p) => p.itemId === selected.id).length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <h3 style={{ marginBottom: 4 }}>Posts for this item</h3>
+              {posts.filter((p) => p.itemId === selected.id).map((p) => (
+                <button key={p.id} className="todo-row" onClick={() => { setPostDraft(p); setTab("social"); setSelectedId(null); }}>
+                  <span>{p.status === "Posted" ? "✓ " : ""}{p.caption.split("\n")[0] || "Untitled post"}</span>
+                  <span className="count">{p.status}{p.scheduledDate ? ` · ${p.scheduledDate}` : ""}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       ) : tab === "overview" ? (
         <section>
@@ -920,6 +1245,112 @@ export default function Home() {
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn" onClick={exportCsv} disabled={items.length === 0}>Export CSV</button>
           </div>
+        </section>
+      ) : tab === "social" ? (
+        <section>
+          <h2>Social — Instagram posts</h2>
+          <p className="meta">
+            Plan and draft Instagram posts linked to your items. Pick a photo, edit the caption
+            and hashtags, set a date — then copy the caption and post it from your phone.
+            This app never posts to Instagram for you.
+          </p>
+          {socialMissing && (
+            <div className="banner error">
+              The social posts table is not in Supabase yet. Re-run <code>supabase/schema.sql</code> in the
+              Supabase SQL Editor, then reload this page.
+            </div>
+          )}
+          <div className="row" style={{ marginBottom: 12 }}>
+            <button className="btn primary" onClick={() => setPostDraft(emptySocialPost())}>+ New post</button>
+          </div>
+
+          {postDraft && (() => {
+            const linkedItem = postDraft.itemId ? items.find((i) => i.id === postDraft.itemId) || null : null;
+            const photoChoices = [...new Set([...(linkedItem ? linkedItem.photos : []), ...library.map((p) => p.url)])];
+            const fullCaption = [postDraft.caption.trim(), postDraft.hashtags.trim()].filter(Boolean).join("\n\n");
+            const copyKey = `social-${postDraft.id}`;
+            return (
+              <section className="form">
+                <h2>{posts.some((p) => p.id === postDraft.id) ? "Edit post" : "New post"}</h2>
+                {postDraft.itemTitle && <p className="meta">Linked item: {postDraft.itemTitle}</p>}
+                <label>Photo</label>
+                {photoChoices.length > 0 ? (
+                  <div className="lib-grid">
+                    {photoChoices.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        className={`lib-thumb${postDraft.photoUrl === u ? " picked" : ""}`}
+                        onClick={() => setPostDraft({ ...postDraft, photoUrl: u })}
+                        title="Use this photo for the post"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={u} alt="Post photo option" />
+                        {postDraft.photoUrl === u && <span className="lib-badge picked-badge">✓ Photo</span>}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="meta">No photos yet — add photos to the item, or upload some to the Photos tab first. You can still draft the caption.</p>
+                )}
+                {postDraft.photoUrl && (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="btn small" onClick={() => setPostDraft({ ...postDraft, photoUrl: "" })}>Remove photo</button>
+                  </div>
+                )}
+                <label style={{ marginTop: 12 }}>Caption</label>
+                <textarea value={postDraft.caption} onChange={(e) => setPostDraft({ ...postDraft, caption: e.target.value })} placeholder="Write the caption…" rows={8} />
+                <label>Hashtags</label>
+                <input value={postDraft.hashtags} onChange={(e) => setPostDraft({ ...postDraft, hashtags: e.target.value })} placeholder="#vintage #retro …" />
+                <div className="cols">
+                  <div>
+                    <label>Status</label>
+                    <select value={postDraft.status} onChange={(e) => setPostDraft({ ...postDraft, status: e.target.value as PostStatus })}>
+                      {POST_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label>Scheduled date</label>
+                    <input type="date" value={postDraft.scheduledDate} onChange={(e) => setPostDraft({ ...postDraft, scheduledDate: e.target.value })} />
+                  </div>
+                </div>
+                <div className="row" style={{ marginTop: 16 }}>
+                  <button className="btn primary" onClick={async () => { const ok = await savePost(postDraft); if (ok) setPostDraft(null); }}>Save post</button>
+                  <button className="btn" onClick={() => copyText(copyKey, fullCaption)}>{copiedKey === copyKey ? "✓ Copied" : "Copy caption"}</button>
+                  <button className="btn" onClick={() => setPostDraft(null)}>Cancel</button>
+                  {posts.some((p) => p.id === postDraft.id) && (
+                    <button className="btn danger" onClick={() => deletePost(postDraft)}>Delete</button>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+
+          <p className="meta" style={{ marginTop: 12 }}>
+            {sortedPosts.length} post{sortedPosts.length === 1 ? "" : "s"} · {posts.filter((p) => p.status === "Ready").length} ready · {posts.filter((p) => p.status === "Posted").length} posted
+          </p>
+          {loaded && sortedPosts.length === 0 && !postDraft && (
+            <div className="empty">
+              <p>No posts planned yet. Open any item and tap “Create post”, or start a blank one above.</p>
+            </div>
+          )}
+          {sortedPosts.map((p) => (
+            <article className="card" key={p.id} onClick={() => { setPostDraft(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} style={{ cursor: "pointer" }}>
+              {p.photoUrl && (
+                <div className="photos">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.photoUrl} alt={p.itemTitle || "Post photo"} className="hero" />
+                </div>
+              )}
+              <div>
+                <span className={`pill${p.status === "Posted" ? " sold" : ""}`}>{p.status}</span>
+                {p.scheduledDate && <span className="pill">{p.scheduledDate}</span>}
+              </div>
+              <h3>{p.itemTitle || p.caption.split("\n")[0] || "Untitled post"}</h3>
+              {p.caption && <p className="desc">{p.caption.split("\n").slice(0, 2).join(" ")}</p>}
+              {p.hashtags && <p className="meta">{p.hashtags}</p>}
+            </article>
+          ))}
         </section>
       ) : tab === "photos" ? (
         <section>
@@ -1037,8 +1468,9 @@ export default function Home() {
       <footer>
         <p>
           Nice Find inventory · Goal: sell $50,000 of stock (target pace {aud(WEEKLY_PACE)} a week).
-          This app does <strong>not</strong> auto-post to eBay, Facebook Marketplace or Depop — copy the generated
-          description into each platform and tick the status off here.
+          This app does <strong>not</strong> auto-post to Facebook Marketplace, Depop or Instagram — copy the generated
+          description or caption into each platform and tick the status off here. eBay drafts are only created when you tap
+          “Send to eBay (draft)”, and nothing goes live on eBay until you tap “Publish on eBay”.
           {" "}<a href="/api/logout">Lock app</a>
         </p>
       </footer>

@@ -18,5 +18,8 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|login|api/login|api/logout).*)"],
+  // api/ebay/callback is outside the gate: eBay's redirect arrives as a
+  // fresh browser request, and the one-time `state` check in that route is
+  // what stops a forged callback. Everything else eBay stays gated.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|login|api/login|api/logout|api/ebay/callback).*)"],
 };

@@ -12,9 +12,12 @@ There is a dashboard at the top: stock cost, listed value, total sold, sold this
 week, profit so far, and progress toward the **$50,000** goal (about **$962/week**).
 Items listed for 30+ days are flagged as stale.
 
-> **Important:** this app does **NOT** auto-post to eBay, Marketplace or Depop.
-> Copy the generated description into each platform yourself, then tick the
-> listing status off here.
+> **Important:** this app does **NOT** auto-post to Facebook Marketplace,
+> Depop or Instagram. Copy the generated description into each platform
+> yourself, then tick the listing status off here. For eBay there is a
+> **Send to eBay (draft)** button instead: it creates a draft on eBay that
+> stays unpublished until you tap **Publish on eBay**. See
+> [eBay listing](#ebay-listing) below.
 
 ## How it works
 
@@ -137,6 +140,75 @@ make one the first/hero photo), and the item detail photo now shows the
 whole image instead of cropping it. New category: **Watches & Jewellery**.
 Saving an item with a $0 asking price now asks first, and the goal line
 reads "target pace $962 / week".
+
+## eBay listing
+
+The item detail page has an **eBay** tab with a **Send to eBay (draft)**
+button. It creates the item and a draft offer on eBay — the draft stays
+**unpublished**, so buyers cannot see it. The tab shows the offer ID and
+what eBay would charge, and only the **Publish on eBay** button makes the
+listing live. Nothing is ever published without you tapping that button.
+
+**v1 is sandbox only.** The sandbox is eBay's pretend marketplace for
+testing — drafts and publishes there are not real listings and cost
+nothing. Production stays off until you say so.
+
+### What you do, in order
+
+1. **Register for the eBay Developers Program** (free) at
+   https://developer.ebay.com — sign in with the eBay account you sell
+   from, accept the API License Agreement, and wait for eBay to approve
+   the account (about 1 business day). You cannot create keys before
+   that. This is the one part eBay insists a person does.
+2. **Create a sandbox keyset.** In the Developer Portal, open
+   **Application Keysets** and create a **Sandbox** keyset. Copy the
+   **App ID (Client ID)** and **Cert ID (Client Secret)**.
+3. **Create a RuName.** In the same keyset, open **User Tokens** and
+   create a RuName. Set its Auth Accepted URL to
+   `https://nice-find-inventory.vercel.app/api/ebay/callback` — that is
+   the page eBay sends you back to after you sign in.
+4. **Set the Vercel env vars** (same place as the Supabase vars):
+   `EBAY_ENVIRONMENT=sandbox`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`,
+   `EBAY_RU_NAME`, `EBAY_MARKETPLACE_ID=EBAY_AU`. Redeploy after adding
+   them.
+5. **Connect in the app.** Open any item, go to the **eBay** tab, and tap
+   **Connect eBay**. Sign in on eBay's page. The app then shows you a
+   refresh token **once** — copy it and save it in Vercel as
+   `EBAY_REFRESH_TOKEN`, then redeploy. (If you lose it, just connect
+   again — nothing is stored in the app, the repo or Supabase.)
+6. **Create your business policies in eBay Seller Hub** (Seller Hub >
+   Account > Business Policies): one Shipping, one Payment and one Return
+   policy. eBay will not take a listing without them. Paste their IDs as
+   `EBAY_FULFILLMENT_POLICY_ID`, `EBAY_PAYMENT_POLICY_ID` and
+   `EBAY_RETURN_POLICY_ID` in Vercel and redeploy.
+7. **Send a draft.** Open an item with an asking price and at least one
+   photo, go to the **eBay** tab, and tap **Send to eBay (draft)**. Check
+   the offer and the fees it shows. When you are happy, tap
+   **Publish on eBay** — that is the only step that makes it live.
+   (In the sandbox the "live" listing is on the sandbox site, not real
+   eBay.)
+
+Notes:
+
+- **Category:** the app asks eBay to suggest a category from the item's
+  title. If it cannot, or the suggestion is wrong, set
+  `EBAY_CATEGORY_ID` in Vercel to the eBay category number.
+- **Item location:** the app creates an inventory location called
+  "Adelaide" on eBay the first time you send a draft (or set
+  `EBAY_LOCATION_KEY` to use a different one). Its address is a
+  placeholder — change it in Seller Hub if you want the exact address
+  shown.
+- **Condition:** the app maps your item's condition text to eBay's
+  condition (New / Used – Excellent / Very Good / Good / Acceptable /
+  For parts). Check it in the draft before publishing.
+- **Photos:** only photos with a web link (Supabase public URLs) are
+  sent to eBay.
+- **Production:** a production keyset stays switched off until you deal
+  with eBay's account-deletion notification step — either subscribe with
+  an HTTPS endpoint, or apply for an exemption because the app stores no
+  eBay user data. Do not enable production until you have said so
+  explicitly; the app defaults to sandbox and the code is written
+  sandbox-first.
 
 ## 5) Add your first item
 

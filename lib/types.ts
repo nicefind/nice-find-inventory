@@ -88,6 +88,10 @@ export interface Item {
   platforms: Platforms;
   photos: string[];
   isSample: boolean;
+  /** eBay draft offer ID ("" until a draft is sent). */
+  ebayOfferId: string;
+  /** "" = no draft, "draft" = draft on eBay (not live), "published" = live on eBay. */
+  ebayDraftStatus: "" | "draft" | "published";
 }
 
 export function newItemId(): string {
@@ -121,6 +125,8 @@ export function emptyItem(): Item {
     platforms: emptyPlatforms(),
     photos: [],
     isSample: false,
+    ebayOfferId: "",
+    ebayDraftStatus: "",
   };
 }
 
@@ -148,6 +154,47 @@ export function newLibraryId(): string {
     return crypto.randomUUID();
   }
   return `lib-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/** Instagram post planned/drafted in the app — planning only, never auto-posted. */
+export type PostStatus = "Idea" | "Draft" | "Ready" | "Posted";
+
+export const POST_STATUSES: PostStatus[] = ["Idea", "Draft", "Ready", "Posted"];
+
+export interface SocialPost {
+  id: string;
+  /** Linked item id ("" for a standalone post not tied to one item). */
+  itemId: string;
+  itemTitle: string;
+  /** Photo to post: an item photo, a library photo, or "" for none yet. */
+  photoUrl: string;
+  caption: string;
+  hashtags: string;
+  status: PostStatus;
+  /** Planned post date, YYYY-MM-DD, or "" for unscheduled. */
+  scheduledDate: string;
+  createdAt: string;
+}
+
+export function newSocialPostId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `post-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function emptySocialPost(): SocialPost {
+  return {
+    id: newSocialPostId(),
+    itemId: "",
+    itemTitle: "",
+    photoUrl: "",
+    caption: "",
+    hashtags: "",
+    status: "Idea",
+    scheduledDate: "",
+    createdAt: new Date().toISOString(),
+  };
 }
 
 export function aud(n: number): string {
