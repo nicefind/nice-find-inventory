@@ -32,6 +32,11 @@ export function ProductCard({ listing }: { listing: PublicListing }) {
           <PhotoTile listing={listing} className="absolute inset-0" />
           <div className="absolute top-3 left-3 flex gap-2">
             {statusBadge(listing)}
+            {listing.test && (
+              <Badge className="border-amber-500 bg-amber-50 text-amber-800">
+                TEST
+              </Badge>
+            )}
             {listing.isBundle && <Badge variant="secondary">Bundle</Badge>}
           </div>
         </div>

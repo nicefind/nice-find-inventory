@@ -23,18 +23,18 @@ export function ShopFooter() {
           <h3 className="text-sm font-semibold">Shop</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
             <li>
-              <Link href="/shop/all" className="hover:text-foreground hover:underline">
-                Shop all
+              <Link href="/shop" className="hover:text-foreground hover:underline">
+                Shop
               </Link>
             </li>
             <li>
-              <Link href="/shop/all?category=Diecast" className="hover:text-foreground hover:underline">
+              <Link href="/shop" className="hover:text-foreground hover:underline">
                 Diecast
               </Link>
             </li>
             <li>
               <Link
-                href="/shop/all?category=80s%2F90s%20Toys"
+                href="/shop"
                 className="hover:text-foreground hover:underline"
               >
                 80s / 90s toys

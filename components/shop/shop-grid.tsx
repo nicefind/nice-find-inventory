@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, SearchX } from "lucide-react";
+import { Search, SearchX, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -43,9 +43,13 @@ function Chip({
   );
 }
 
-export function ShopGrid({ initialCategory = "All" }: { initialCategory?: string }) {
+/** The shop feed: one continuous scrolling list. Filters live behind a
+ *  single Filter button — nothing filter-related is visible until the
+ *  shopper taps it. */
+export function ShopGrid() {
+  const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState(initialCategory);
+  const [category, setCategory] = useState("All");
   const [decade, setDecade] = useState("All");
   const [platform, setPlatform] = useState("All");
   const [availability, setAvailability] = useState<Availability>("all");
@@ -89,6 +93,9 @@ export function ShopGrid({ initialCategory = "All" }: { initialCategory?: string
 
   const hasFilters =
     query !== "" || category !== "All" || decade !== "All" || platform !== "All" || availability !== "all";
+  const activeCount = [query !== "", category !== "All", decade !== "All", platform !== "All", availability !== "all"].filter(
+    Boolean,
+  ).length;
 
   const clearFilters = () => {
     setQuery("");
@@ -100,80 +107,98 @@ export function ShopGrid({ initialCategory = "All" }: { initialCategory?: string
 
   return (
     <div>
-      {/* Search */}
-      <div className="relative max-w-xl">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search diecast, toys, brands…"
-          aria-label="Search the shop"
-          className="h-11 pl-9"
-        />
-      </div>
-
-      {/* Filters */}
-      <div className="mt-5 space-y-3">
-        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Category">
-          {categories.map((c) => (
-            <Chip key={c} active={category === c} onClick={() => setCategory(c)}>
-              {c}
-            </Chip>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Era
-          </span>
-          {decades.map((d) => (
-            <Chip key={d} active={decade === d} onClick={() => setDecade(d)}>
-              {d}
-            </Chip>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Buy on
-          </span>
-          {platforms.map((p) => (
-            <Chip key={p} active={platform === p} onClick={() => setPlatform(p)}>
-              {p}
-            </Chip>
-          ))}
-          <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
-          {(
-            [
-              ["all", "Everything"],
-              ["available", "Available"],
-              ["coming-soon", "Coming soon"],
-              ["sold", "Sold"],
-            ] as [Availability, string][]
-          ).map(([value, label]) => (
-            <Chip
-              key={value}
-              active={availability === value}
-              onClick={() => setAvailability(value)}
-            >
-              {label}
-            </Chip>
-          ))}
-        </div>
-      </div>
-
-      {/* Results */}
-      <div className="mt-8 flex items-center justify-between gap-4">
+      {/* Count + Filter button — the only filter UI visible by default */}
+      <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "item" : "items"}
           {hasFilters && " matching"}
         </p>
-        {hasFilters && (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            Clear filters
-          </Button>
-        )}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setFilterOpen((v) => !v)}
+          aria-expanded={filterOpen}
+          aria-controls="shop-filters"
+        >
+          <SlidersHorizontal className="size-4" />
+          Filter
+          {activeCount > 0 && (
+            <Badge className="ml-1 px-1.5 py-0 text-[11px] leading-4">
+              {activeCount}
+            </Badge>
+          )}
+        </Button>
       </div>
 
+      {/* Filter panel — hidden until the Filter button is tapped */}
+      {filterOpen && (
+        <div id="shop-filters" className="mt-4 space-y-4 rounded-2xl border p-4 sm:p-5">
+          <div className="relative max-w-xl">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search diecast, toys, brands…"
+              aria-label="Search the shop"
+              className="h-11 pl-9"
+            />
+          </div>
+
+          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Category">
+            {categories.map((c) => (
+              <Chip key={c} active={category === c} onClick={() => setCategory(c)}>
+                {c}
+              </Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Era
+            </span>
+            {decades.map((d) => (
+              <Chip key={d} active={decade === d} onClick={() => setDecade(d)}>
+                {d}
+              </Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Buy on
+            </span>
+            {platforms.map((p) => (
+              <Chip key={p} active={platform === p} onClick={() => setPlatform(p)}>
+                {p}
+              </Chip>
+            ))}
+            <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
+            {(
+              [
+                ["all", "Everything"],
+                ["available", "Available"],
+                ["coming-soon", "Coming soon"],
+                ["sold", "Sold"],
+              ] as [Availability, string][]
+            ).map(([value, label]) => (
+              <Chip
+                key={value}
+                active={availability === value}
+                onClick={() => setAvailability(value)}
+              >
+                {label}
+              </Chip>
+            ))}
+          </div>
+
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* Results — one continuous list, no pagination */}
       {filtered.length === 0 ? (
         <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
           <SearchX className="size-8 text-muted-foreground" />

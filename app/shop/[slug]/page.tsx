@@ -36,7 +36,7 @@ export default async function ShopItemPage({
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <Link
-        href="/shop/all"
+        href="/shop"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" /> Back to shop
@@ -50,6 +50,11 @@ export default async function ShopItemPage({
           </div>
           <div className="absolute top-3 left-3 flex gap-2">
             {statusBadge(listing)}
+            {listing.test && (
+              <Badge className="border-amber-500 bg-amber-50 text-amber-800">
+                TEST
+              </Badge>
+            )}
             {listing.isBundle && <Badge variant="secondary">Bundle</Badge>}
           </div>
         </div>
@@ -189,7 +194,7 @@ export default async function ShopItemPage({
           <div className="flex items-end justify-between gap-4">
             <h2 className="text-2xl font-bold tracking-tight">More {listing.category.toLowerCase()}</h2>
             <Link
-              href="/shop/all"
+              href="/shop"
               className="text-sm font-medium text-primary underline-offset-4 hover:underline"
             >
               Shop all

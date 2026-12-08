@@ -125,6 +125,7 @@ export function mapEbayItem(item: EbayItemSummary): PublicListing | null {
     pickup: "Adelaide",
     photos,
     isBundle: false,
+    active: true,
   };
 }
 

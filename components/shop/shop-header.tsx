@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/shop", label: "Home" },
-  { href: "/shop/all", label: "Shop all" },
   { href: "/shop/about", label: "About" },
 ];
 
@@ -52,7 +50,6 @@ export function ShopHeader() {
           >
             Staff sign in
           </Link>
-          <ThemeToggle />
         </div>
       </div>
       <nav

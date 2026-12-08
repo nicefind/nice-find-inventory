@@ -241,24 +241,31 @@ it is a showcase, not a shop with a checkout. It shows the listings and
 links out to eBay / Facebook Marketplace / Depop to buy. No cart, no
 payment, nothing sold on this site.
 
-- Routes: `/shop` (home + ReUI-style shop hero, rebuilt with the shadcn/ui
-  we already use — no ReUI install), `/shop/all` (search + category / era /
-  platform filters), `/shop/[slug]` (item detail), `/shop/about` (how
-  buying works).
-- Data: `lib/public-listings.ts` is the catalogue — today it is Mitch's
-  real Dec 2026 Marketplace listings (six available, two coming soon)
-  written out by hand, with their real platform links. It exposes only
-  public fields: no cost, no supplier, nothing private.
+- Routes: `/shop` (simple hero + one scrolling feed of everything, with
+  search and category / era / platform filters tucked behind a Filter
+  button), `/shop/[slug]` (item detail), `/shop/about` (how buying works).
+  `/shop/all` redirects to `/shop`. The shop is light mode only — no
+  dark/light toggle on shop routes; the private dashboard keeps its own.
+- Data: `lib/public-listings.ts` is the catalogue — today it is 10 test
+  products for eBay/Depop (marked `test: true`, TEST badge, real platform
+  search links, no photos) plus two coming-soon items. The six Dec 2026
+  Marketplace listings are still in the file with their real Supabase
+  photo URLs, but marked `active: false` — the shop is for items you can
+  buy online only, so Marketplace pickup-only items stay hidden until
+  Mitch says otherwise. It exposes only public fields: no cost, no
+  supplier, nothing private.
 - eBay swap: `lib/ebay-public.ts` has `fetchEbayListings()` ready — Browse
   API search by seller username, server-side, read-only app token, cached
   for an hour. Once the eBay developer account is approved, set
   `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` and `EBAY_SELLER_USERNAME`
   (production keyset) and swap the body of `getPublicListings()` to merge
   it with the Marketplace/Depop rows. The pages don't change.
-- Photos: listings render `photos[0]` when present. There are no real
-  item photos in the repo yet, so cards show an honest "Photo coming
-  soon" tile — no fake or generated images. Wire real Supabase photo URLs
-  (or eBay image URLs) into `photos` and the real photos appear.
+- Photos: listings render `photos[0]` when present. The six hidden
+  Marketplace records carry their real Supabase photo URLs in the file;
+  the test products have no photos yet, so their cards show an honest
+  "Photo coming soon" tile — no fake or generated images. Wire real
+  Supabase photo URLs (or eBay image URLs) into `photos` and the real
+  photos appear.
 - Gate: `/shop` and the logo file are exempt in `middleware.ts`. The
   private app (`/`, `/login`, all `/api/*`) stays behind the passcode.
 

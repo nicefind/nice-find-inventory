@@ -82,7 +82,7 @@ export default function ShopAboutPage() {
       </p>
 
       <div className="mt-10 flex flex-wrap items-center gap-3">
-        <Link href="/shop/all" className={buttonVariants({ size: "lg" })}>
+        <Link href="/shop" className={buttonVariants({ size: "lg" })}>
           Shop all <ArrowRight className="size-4" />
         </Link>
         <a
