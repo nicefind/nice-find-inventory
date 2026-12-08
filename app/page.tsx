@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -26,7 +26,10 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { AppSidebar, type QueueChip, type SidebarTab } from "@/components/app-sidebar";
+import { MobileNav } from "@/components/mobile-nav";
+import { SiteHeader } from "@/components/site-header";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Accordion,
@@ -1118,24 +1121,49 @@ export default function Home() {
   const maxPlatformCount = Math.max(...dashboard.byPlatform.map((p) => p.count), 1);
   const selected = selectedId ? items.find((i) => i.id === selectedId) || null : null;
 
+  const viewTitle = selected
+    ? selected.title
+    : tab === "dashboard"
+      ? "Dashboard"
+      : tab === "stock"
+        ? "Stock"
+        : tab === "photos"
+          ? "Photo library"
+          : "Social — Instagram posts";
+  const viewDescription = selected
+    ? [selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")
+    : tab === "dashboard"
+      ? `Sold ${aud(dashboard.totalSold)} of $50,000 · ${progressPct.toFixed(1)}% there`
+      : tab === "stock"
+        ? `${items.length} items · ${dashboard.listedCount} listed`
+        : tab === "photos"
+          ? `${library.length} photos · ${unusedLibraryCount} unused`
+          : `${sortedPosts.length} posts · ${readyPostsCount} ready`;
+
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-24 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 py-5">
-        <div className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/nice-find-logo.jpg" alt="Nice Find logo" className="h-12 w-12 shrink-0 rounded-full object-cover sm:h-14 sm:w-14" />
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">nice find</h1>
-            <p className="text-sm text-muted-foreground">Vintage collectables · Adelaide · eBay · Facebook Marketplace · Depop</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <Button size="lg" onClick={openAdd}>
-            <Plus /> Add item
-          </Button>
-        </div>
-      </header>
+    <SidebarProvider
+      style={
+        {
+          "--sidebar-width": "calc(var(--spacing) * 72)",
+          "--header-height": "calc(var(--spacing) * 12)",
+        } as CSSProperties
+      }
+    >
+      <AppSidebar
+        tab={tab as SidebarTab}
+        onNavigate={(next) => handleTabChange(next)}
+        onQueue={(chip: QueueChip) => jumpToChip(chip)}
+        photoCount={unusedLibraryCount}
+        readyPosts={readyPostsCount}
+        needsPhoto={dashboard.needsPhoto}
+        toList={dashboard.toList}
+        staleCount={dashboard.staleCount}
+        totalSold={dashboard.totalSold}
+        goalPct={progressPct}
+      />
+      <SidebarInset>
+        <SiteHeader title={viewTitle} description={viewDescription} onAdd={openAdd} />
+        <main className="flex flex-1 flex-col px-4 lg:px-6">
 
       {/* Slim goal strip on every tab except the dashboard itself, where
           the goal hero below carries the same numbers in full. */}
@@ -1152,18 +1180,7 @@ export default function Home() {
         </>
       )}
 
-      <Tabs value={selected ? "" : tab} onValueChange={handleTabChange} className="mt-5">
-        <TabsList className="w-full sm:w-fit">
-          <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
-          <TabsTrigger value="stock">Stock</TabsTrigger>
-          <TabsTrigger value="photos">
-            Photos{unusedLibraryCount > 0 ? ` (${unusedLibraryCount})` : ""}
-          </TabsTrigger>
-          <TabsTrigger value="social">
-            Social{readyPostsCount > 0 ? ` (${readyPostsCount} ready)` : ""}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {/* Navigation now lives in the sidebar (desktop) and the bottom nav (phone). */}
 
       {isSupabaseConfigured ? (
         <Alert className="mt-4">
@@ -1643,7 +1660,7 @@ export default function Home() {
       </Dialog>
 
       {selected ? (
-        <section className="mt-6">
+        <section className="mx-auto mt-6 w-full max-w-4xl">
           <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
             <ArrowLeft /> Back to stock
           </Button>
@@ -1997,7 +2014,7 @@ export default function Home() {
           </Card>
 
           {/* KPI cards — every one is a button into the matching stock list. */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
             <Card
               className="cursor-pointer transition-shadow hover:shadow-md"
               onClick={() => jumpToChip("all")}
@@ -2563,7 +2580,7 @@ export default function Home() {
               </CardContent>
             </Card>
           )}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {sortedPosts.map((p) => (
               <Card
                 key={p.id}
@@ -2653,7 +2670,7 @@ export default function Home() {
               </CardContent>
             </Card>
           )}
-          <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+          <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
             {library.map((p) => {
               const used = usedPhotoUrls.has(p.url);
               return (
@@ -2746,7 +2763,7 @@ export default function Home() {
           </div>
 
           {!loaded && (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <Card key={i} className="overflow-hidden p-0">
                   <Skeleton className="aspect-[4/3] w-full rounded-none" />
@@ -2802,7 +2819,7 @@ export default function Home() {
             </Card>
           )}
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {visible.map((item) => {
               const stale = isStale(item);
               const listedDays = daysListed(item);
@@ -2866,7 +2883,7 @@ export default function Home() {
         </section>
       )}
 
-      <footer className="mt-10 text-[13px] leading-relaxed text-muted-foreground">
+      <footer className="mt-10 pb-24 text-[13px] leading-relaxed text-muted-foreground lg:pb-8">
         <p>
           Nice Find inventory · Goal: sell $50,000 of stock (target pace {aud(WEEKLY_PACE)} a week). This
           app does <strong className="text-foreground">not</strong> auto-post to Facebook Marketplace,
@@ -2904,6 +2921,14 @@ export default function Home() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </main>
+        </main>
+        <MobileNav
+          tab={tab as SidebarTab}
+          onNavigate={(next) => handleTabChange(next)}
+          photoCount={unusedLibraryCount}
+          readyPosts={readyPostsCount}
+        />
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
