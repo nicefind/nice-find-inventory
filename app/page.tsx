@@ -1,6 +1,60 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ExternalLink,
+  ImagePlus,
+  Info,
+  Pencil,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import {
   CATEGORIES,
   ITEM_STATUSES,
@@ -251,6 +305,13 @@ interface EbayFees {
   lines: { type: string; value: number }[];
 }
 
+interface ConfirmState {
+  title: string;
+  description: string;
+  actionLabel: string;
+  action: () => void;
+}
+
 const CHIPS: { id: Chip; label: string }[] = [
   { id: "all", label: "All" },
   { id: "needs-photo", label: "Needs photo" },
@@ -283,8 +344,9 @@ export default function Home() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [showSell, setShowSell] = useState(false);
-  const [copiedKey, setCopiedKey] = useState("");
   const [uploading, setUploading] = useState(false);
+  // One confirm dialog for every destructive action (delete, publish, $0 price).
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   // eBay listing (sandbox in v1): connection status, draft fees, action state.
   const [ebayStatus, setEbayStatus] = useState<EbayStatus | null>(null);
   const [ebayFees, setEbayFees] = useState<EbayFees | null>(null);
@@ -488,6 +550,8 @@ export default function Home() {
     return list;
   }, [items, search, catFilter, chip, sort]);
 
+  const listedItemsCount = items.filter((i) => i.status === "Listed").length;
+
   async function saveItem(item: Item) {
     const supabase = getSupabase();
     if (supabase) {
@@ -504,15 +568,7 @@ export default function Home() {
     return true;
   }
 
-  async function handleSaveForm() {
-    if (!draft.title.trim()) {
-      setError("Give the item a title first.");
-      return;
-    }
-    // A $0 asking price is almost always a forgotten field, not a free item.
-    if (draft.askingPrice === 0 && draft.status !== "Sold" && !window.confirm("Asking price is $0 — save it like that?")) {
-      return;
-    }
+  async function doSaveForm() {
     setError("");
     const today = new Date().toISOString().slice(0, 10);
     const toSave: Item = {
@@ -526,11 +582,42 @@ export default function Home() {
       setShowForm(false);
       setEditingId(null);
       setDraft(emptyItem());
+      toast.success("Item saved");
     }
   }
 
-  async function handleDelete(id: string, title: string) {
-    if (!window.confirm(`Delete “${title}”? This cannot be undone.`)) return;
+  async function handleSaveForm() {
+    if (!draft.title.trim()) {
+      setError("Give the item a title first.");
+      return;
+    }
+    // A $0 asking price is almost always a forgotten field, not a free item.
+    if (draft.askingPrice === 0 && draft.status !== "Sold") {
+      setConfirm({
+        title: "Asking price is $0",
+        description: "Save this item with a $0 asking price?",
+        actionLabel: "Save anyway",
+        action: () => {
+          void doSaveForm();
+        },
+      });
+      return;
+    }
+    await doSaveForm();
+  }
+
+  function handleDelete(id: string, title: string) {
+    setConfirm({
+      title: `Delete “${title}”?`,
+      description: "This cannot be undone.",
+      actionLabel: "Delete",
+      action: () => {
+        void doDelete(id);
+      },
+    });
+  }
+
+  async function doDelete(id: string) {
     const supabase = getSupabase();
     if (supabase) {
       const { error: err } = await supabase.from("items").delete().eq("id", id);
@@ -541,6 +628,7 @@ export default function Home() {
     }
     setItems((prev) => prev.filter((i) => i.id !== id));
     setSelectedId(null);
+    toast.success("Item deleted");
   }
 
   async function updatePlatform(item: Item, platform: PlatformName, patch: Partial<PlatformInfo>) {
@@ -565,7 +653,10 @@ export default function Home() {
   async function markAsSold(item: Item) {
     const next: Item = { ...item, status: "Sold", soldPrice: item.soldPrice || item.askingPrice, soldDate: item.soldDate || todayLocal() };
     const ok = await saveItem(next);
-    if (ok) setSelectedId(item.id);
+    if (ok) {
+      setSelectedId(item.id);
+      toast.success("Marked as sold");
+    }
   }
 
   /** Patch one item in local state (the eBay API routes already saved it
@@ -591,6 +682,7 @@ export default function Home() {
         return;
       }
       patchItem(item.id, { ebayOfferId: data.offerId, ebayDraftStatus: "draft" });
+      toast.success("Draft sent to eBay — not live yet");
     } catch {
       setEbayMsg("Could not reach the app — check your connection and try again.");
     } finally {
@@ -600,8 +692,18 @@ export default function Home() {
 
   /** Publish the eBay draft — the one step that makes the listing live.
    *  Only ever runs from an explicit tap, after a confirm. */
-  async function publishEbay(item: Item) {
-    if (!window.confirm(`Publish this draft on eBay at ${aud(item.askingPrice)}? Buyers will see it straight away.`)) return;
+  function publishEbay(item: Item) {
+    setConfirm({
+      title: "Publish on eBay?",
+      description: `Publish this draft on eBay at ${aud(item.askingPrice)}? Buyers will see it straight away.`,
+      actionLabel: "Publish on eBay",
+      action: () => {
+        void doPublishEbay(item);
+      },
+    });
+  }
+
+  async function doPublishEbay(item: Item) {
     setEbayBusy(true);
     setEbayMsg("");
     try {
@@ -623,6 +725,7 @@ export default function Home() {
         },
       });
       if (data.warning) setEbayMsg(data.warning);
+      toast.success("Published on eBay");
     } catch {
       setEbayMsg("Could not reach the app — check your connection and try again.");
     } finally {
@@ -704,17 +807,30 @@ export default function Home() {
         added.push({ id: newLibraryId(), url: dataUrl, path: "", createdAt: new Date().toISOString() });
       }
     }
-    if (added.length > 0) setLibrary((prev) => [...added, ...prev]);
+    if (added.length > 0) {
+      setLibrary((prev) => [...added, ...prev]);
+      toast.success(`${added.length} photo${added.length === 1 ? "" : "s"} added to the library`);
+    }
     setUploadingLibrary(false);
   }
 
   /** Remove a photo from the library. If an item already uses it, only the
    * library entry is removed — the file stays so the item keeps its photo. */
-  async function deleteLibraryPhoto(photo: LibraryPhoto) {
+  function deleteLibraryPhoto(photo: LibraryPhoto) {
     const used = usedPhotoUrls.has(photo.url);
-    if (!window.confirm(used
-      ? "This photo is used on an item. Remove it from the library? The item keeps its copy."
-      : "Remove this photo from the library?")) return;
+    setConfirm({
+      title: "Remove this photo from the library?",
+      description: used
+        ? "This photo is used on an item. Remove it from the library? The item keeps its copy."
+        : "This cannot be undone.",
+      actionLabel: "Remove",
+      action: () => {
+        void doDeleteLibraryPhoto(photo, used);
+      },
+    });
+  }
+
+  async function doDeleteLibraryPhoto(photo: LibraryPhoto, used: boolean) {
     const supabase = getSupabase();
     if (supabase) {
       if (!used && photo.path) await deletePhotoFromSupabase(photo.path);
@@ -725,6 +841,7 @@ export default function Home() {
       }
     }
     setLibrary((prev) => prev.filter((p) => p.id !== photo.id));
+    toast.success("Photo removed from the library");
   }
 
   /** Save a social post (insert or update). */
@@ -748,8 +865,18 @@ export default function Home() {
     return true;
   }
 
-  async function deletePost(post: SocialPost) {
-    if (!window.confirm(`Delete this post draft${post.itemTitle ? ` for “${post.itemTitle}”` : ""}? This cannot be undone.`)) return;
+  function deletePost(post: SocialPost) {
+    setConfirm({
+      title: "Delete this post draft?",
+      description: post.itemTitle ? `For “${post.itemTitle}”. This cannot be undone.` : "This cannot be undone.",
+      actionLabel: "Delete",
+      action: () => {
+        void doDeletePost(post);
+      },
+    });
+  }
+
+  async function doDeletePost(post: SocialPost) {
     const supabase = getSupabase();
     if (supabase) {
       const { error: err } = await supabase.from("social_posts").delete().eq("id", post.id);
@@ -760,6 +887,7 @@ export default function Home() {
     }
     setPosts((prev) => prev.filter((p) => p.id !== post.id));
     setPostDraft(null);
+    toast.success("Post deleted");
   }
 
   /** Start a post from an item: pre-fills its first photo, a caption draft
@@ -787,7 +915,7 @@ export default function Home() {
     }
   }
 
-  async function copyText(key: string, text: string) {
+  async function copyText(text: string) {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -798,8 +926,7 @@ export default function Home() {
       document.execCommand("copy");
       document.body.removeChild(ta);
     }
-    setCopiedKey(key);
-    window.setTimeout(() => setCopiedKey(""), 2000);
+    toast.success("Copied to clipboard");
   }
 
   function exportCsv() {
@@ -853,627 +980,1409 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function handleTabChange(v: string | null) {
+    if (!v) return;
+    if (v === "stock") {
+      setTab("stock");
+      setSelectedId(null);
+    } else if (v === "photos") {
+      setTab("photos");
+      setSelectedId(null);
+    } else if (v === "social") {
+      setTab("social");
+      setSelectedId(null);
+      setPostDraft(null);
+    } else if (v === "overview") {
+      setTab("overview");
+      setSelectedId(null);
+    }
+  }
+
   const progressPct = Math.min(100, (dashboard.totalSold / GOAL) * 100);
   const selected = selectedId ? items.find((i) => i.id === selectedId) || null : null;
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div className="brand">
+    <main className="mx-auto w-full max-w-5xl px-4 pb-24 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 py-5">
+        <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/nice-find-logo.jpg" alt="Nice Find logo" className="logo" />
+          <img src="/nice-find-logo.jpg" alt="Nice Find logo" className="h-12 w-12 shrink-0 rounded-full object-cover sm:h-14 sm:w-14" />
           <div>
-            <h1>nice find</h1>
-            <p className="sub">Vintage collectables · Adelaide · eBay · Facebook Marketplace · Depop</p>
+            <h1 className="text-2xl font-semibold tracking-tight">nice find</h1>
+            <p className="text-sm text-muted-foreground">Vintage collectables · Adelaide · eBay · Facebook Marketplace · Depop</p>
           </div>
         </div>
-        <button className="btn primary" onClick={openAdd}>+ Add item</button>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Button onClick={openAdd}>
+            <Plus /> Add item
+          </Button>
+        </div>
       </header>
 
-      <div className="goal-line">
-        <strong>{aud(dashboard.totalSold)} sold</strong>
-        <span>of $50,000 · {progressPct.toFixed(1)}% · {aud(GOAL - dashboard.totalSold)} to go</span>
-        <span>· target pace {aud(WEEKLY_PACE)} / week</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span className="text-base font-semibold">{aud(dashboard.totalSold)} sold</span>
+        <span className="text-muted-foreground">
+          of $50,000 · {progressPct.toFixed(1)}% · {aud(GOAL - dashboard.totalSold)} to go
+        </span>
+        <span className="text-muted-foreground">· target pace {aud(WEEKLY_PACE)} / week</span>
       </div>
-      <div className="progress"><div style={{ width: `${progressPct}%` }} /></div>
+      <Progress value={progressPct} className="mt-2 h-2" />
 
-      <div className="tabs" role="tablist" aria-label="Sections">
-        <button className={tab === "stock" && !selected ? "active" : ""} onClick={() => { setTab("stock"); setSelectedId(null); }}>Stock</button>
-        <button className={tab === "photos" && !selected ? "active" : ""} onClick={() => { setTab("photos"); setSelectedId(null); }}>Photos{unusedLibraryCount > 0 ? ` (${unusedLibraryCount})` : ""}</button>
-        <button className={tab === "social" && !selected ? "active" : ""} onClick={() => { setTab("social"); setSelectedId(null); setPostDraft(null); }}>Social{readyPostsCount > 0 ? ` (${readyPostsCount} ready)` : ""}</button>
-        <button className={tab === "overview" ? "active" : ""} onClick={() => { setTab("overview"); setSelectedId(null); }}>Overview</button>
-      </div>
+      <Tabs value={selected ? "" : tab} onValueChange={handleTabChange} className="mt-5">
+        <TabsList className="w-full sm:w-fit">
+          <TabsTrigger value="stock">Stock</TabsTrigger>
+          <TabsTrigger value="photos">
+            Photos{unusedLibraryCount > 0 ? ` (${unusedLibraryCount})` : ""}
+          </TabsTrigger>
+          <TabsTrigger value="social">
+            Social{readyPostsCount > 0 ? ` (${readyPostsCount} ready)` : ""}
+          </TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {isSupabaseConfigured ? (
-        <div className="banner live">Connected to Supabase — items and photos sync across devices.</div>
+        <Alert className="mt-4">
+          <Info className="size-4" />
+          <AlertTitle>Connected to Supabase</AlertTitle>
+          <AlertDescription>Items and photos sync across devices.</AlertDescription>
+        </Alert>
       ) : (
-        <div className="banner demo">
-          <strong>Local demo mode — connect Supabase to sync.</strong> Items are saved in this browser only for now.
-          Add your Supabase URL and anon key to <code>.env.local</code> (see README) and redeploy to sync everywhere.
-        </div>
+        <Alert className="mt-4">
+          <Info className="size-4" />
+          <AlertTitle>Local demo mode — connect Supabase to sync</AlertTitle>
+          <AlertDescription>
+            Items are saved in this browser only for now. Add your Supabase URL and anon key to .env.local (see
+            README) and redeploy to sync everywhere.
+          </AlertDescription>
+        </Alert>
       )}
-      {error && <div className="banner error">{error}</div>}
+      {error && (
+        <Alert variant="destructive" className="mt-4">
+          <TriangleAlert className="size-4" />
+          <AlertTitle>Something went wrong</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       {dashboard.staleCount > 0 && tab === "overview" && (
-        <div className="banner error">{dashboard.staleCount} item{dashboard.staleCount === 1 ? " is" : "s are"} stale — listed 30+ days ago. Consider a price drop, new photos, or relisting.</div>
+        <Alert variant="destructive" className="mt-4">
+          <TriangleAlert className="size-4" />
+          <AlertTitle>Stale stock</AlertTitle>
+          <AlertDescription>
+            {dashboard.staleCount} item{dashboard.staleCount === 1 ? " is" : "s are"} stale — listed 30+ days
+            ago. Consider a price drop, new photos, or relisting.
+          </AlertDescription>
+        </Alert>
       )}
 
       {showForm && (
-        <section className="form">
-          <h2>{editingId ? "Edit item" : "Add item"}</h2>
-          <label>Title *</label>
-          <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="e.g. Vintage ICE-BUSTERS Sno-Cone Maker" />
-          <label>Photos</label>
-          <input type="file" accept="image/*" multiple onChange={(e) => handlePhotoFiles(e.target.files)} />
-          {uploading && <p>Uploading photos…</p>}
-          {library.length > 0 && (
-            <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn small" onClick={() => setShowLibraryPicker((v) => !v)}>
-                {showLibraryPicker ? "Hide library" : `Pick from library (${unusedLibraryCount} unused)`}
-              </button>
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>{editingId ? "Edit item" : "Add item"}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="item-title">Title *</Label>
+              <Input
+                id="item-title"
+                value={draft.title}
+                onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                placeholder="e.g. Vintage ICE-BUSTERS Sno-Cone Maker"
+              />
             </div>
-          )}
-          {showLibraryPicker && (
-            <div className="lib-grid" style={{ marginTop: 8 }}>
-              {library.map((p) => {
-                const inDraft = draft.photos.includes(p.url);
-                const used = usedPhotoUrls.has(p.url);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`lib-thumb${inDraft ? " picked" : ""}`}
-                    onClick={() => {
-                      if (inDraft) {
-                        setDraft({ ...draft, photos: draft.photos.filter((u) => u !== p.url) });
-                      } else {
-                        setDraft({ ...draft, photos: [...draft.photos, p.url] });
-                      }
-                    }}
-                    title={inDraft ? "Tap to remove from this item" : used ? "Already used on an item — tap to add anyway" : "Tap to add to this item"}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.url} alt="Library photo" />
-                    {inDraft && <span className="lib-badge picked-badge">✓ Added</span>}
-                    {!inDraft && used && <span className="lib-badge">Used</span>}
-                  </button>
-                );
-              })}
+            <div className="grid gap-2">
+              <Label htmlFor="item-photos">Photos</Label>
+              <Input
+                id="item-photos"
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => handlePhotoFiles(e.target.files)}
+              />
+              {uploading && <p className="text-sm text-muted-foreground">Uploading photos…</p>}
             </div>
-          )}
-          {draft.photos.length > 0 && (
-            <div className="photos" style={{ marginTop: 8 }}>
-              {draft.photos.map((p, i) => (
-                <span key={i} style={{ position: "relative" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p} alt={`Photo ${i + 1}`} />
-                  {i === 0 && <span className="lib-badge picked-badge" style={{ top: 2, left: 2, right: "auto" }}>First</span>}
-                  <button className="btn small danger" style={{ position: "absolute", top: 2, right: 2 }} onClick={() => setDraft({ ...draft, photos: draft.photos.filter((_, j) => j !== i) })}>✕</button>
-                  <span style={{ position: "absolute", bottom: 2, left: 2, display: "flex", gap: 2 }}>
-                    <button className="btn small" style={{ padding: "2px 6px" }} disabled={i === 0} onClick={() => moveDraftPhoto(i, -1)} title="Move earlier">‹</button>
-                    <button className="btn small" style={{ padding: "2px 6px" }} disabled={i === draft.photos.length - 1} onClick={() => moveDraftPhoto(i, 1)} title="Move later">›</button>
-                    {i !== 0 && <button className="btn small" style={{ padding: "2px 6px" }} onClick={() => moveDraftPhoto(i, "first")} title="Make first photo">★</button>}
-                  </span>
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="cols">
-            <div>
-              <label>Paid (AUD)</label>
-              <input type="number" min="0" step="0.01" value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: Number(e.target.value) })} />
-            </div>
-            <div>
-              <label>Asking price (AUD)</label>
-              <input type="number" min="0" step="0.01" value={draft.askingPrice} onChange={(e) => setDraft({ ...draft, askingPrice: e.target.value === "" ? 0 : Number(e.target.value) })} />
-            </div>
-          </div>
-          <label>Description</label>
-          <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="The description everything else is generated from." />
-
-          <details open={showMore} onToggle={(e) => setShowMore((e.target as HTMLDetailsElement).open)}>
-            <summary>More details</summary>
-            <label>Category</label>
-            <select value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value as Category })}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <label>Era / brand</label>
-            <input value={draft.eraBrand} onChange={(e) => setDraft({ ...draft, eraBrand: e.target.value })} placeholder="e.g. 1985 Lanard Toys" />
-            <label>Condition</label>
-            <input value={draft.condition} onChange={(e) => setDraft({ ...draft, condition: e.target.value })} placeholder="e.g. Used (like new)" />
-            <label>Completeness notes</label>
-            <textarea value={draft.completeness} onChange={(e) => setDraft({ ...draft, completeness: e.target.value })} placeholder="Box, instructions, parts included / missing…" />
-            <label>Source</label>
-            <input value={draft.source} onChange={(e) => setDraft({ ...draft, source: e.target.value })} placeholder="e.g. Facebook Marketplace" />
-            <label>Date bought</label>
-            <input type="date" value={draft.dateBought} onChange={(e) => setDraft({ ...draft, dateBought: e.target.value })} />
-            <label>Pickup location</label>
-            <input value={draft.pickupLocation} onChange={(e) => setDraft({ ...draft, pickupLocation: e.target.value })} placeholder="e.g. Modbury Heights, Adelaide" />
-            <label>Price / comp notes</label>
-            <textarea value={draft.priceNotes} onChange={(e) => setDraft({ ...draft, priceNotes: e.target.value })} placeholder="Sold comps, resale estimates, what to check…" />
-            {draft.status === "Sold" ? (
-              <p className="meta">Sold — platform listings are hidden for sold items. Change the overall status back to Listed to edit them.</p>
-            ) : (
-              <>
-              <h3>Platform listings</h3>
-              {PLATFORM_NAMES.map((p) => (
-              <div className="platform" key={p}>
-                <h4>{p === "Marketplace" ? "Facebook Marketplace" : p}</h4>
-                <div className="fields">
-                  <div>
-                    <label>Status</label>
-                    <select value={draft.platforms[p].status} onChange={(e) => setDraft({ ...draft, platforms: { ...draft.platforms, [p]: { ...draft.platforms[p], status: e.target.value as PlatformStatus } } })}>
-                      {PLATFORM_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label>Listed date</label>
-                    <input type="date" value={draft.platforms[p].listedDate} onChange={(e) => setDraft({ ...draft, platforms: { ...draft.platforms, [p]: { ...draft.platforms[p], listedDate: e.target.value } } })} />
-                  </div>
-                </div>
-                <label>Listing URL</label>
-                <input value={draft.platforms[p].url} onChange={(e) => setDraft({ ...draft, platforms: { ...draft.platforms, [p]: { ...draft.platforms[p], url: e.target.value } } })} placeholder="https://…" />
+            {library.length > 0 && (
+              <div>
+                <Button variant="outline" size="sm" onClick={() => setShowLibraryPicker((v) => !v)}>
+                  {showLibraryPicker ? "Hide library" : `Pick from library (${unusedLibraryCount} unused)`}
+                </Button>
               </div>
-            ))}
-              </>
             )}
-          </details>
-
-          <details open={showSell} onToggle={(e) => setShowSell((e.target as HTMLDetailsElement).open)}>
-            <summary>When it sells</summary>
-            <label>Overall status</label>
-            <select value={draft.status} onChange={(e) => {
-              const nextStatus = e.target.value as ItemStatus;
-              setDraft({ ...draft, status: nextStatus, soldDate: nextStatus === "Sold" && !draft.soldDate ? todayLocal() : draft.soldDate });
-            }}>
-              {ITEM_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-            </select>
-            <div className="cols">
-              <div>
-                <label>Sold price (AUD)</label>
-                <input type="number" min="0" step="0.01" value={draft.soldPrice} onChange={(e) => setDraft({ ...draft, soldPrice: Number(e.target.value) })} />
+            {showLibraryPicker && (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+                {library.map((p) => {
+                  const inDraft = draft.photos.includes(p.url);
+                  const used = usedPhotoUrls.has(p.url);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={cn(
+                        "relative overflow-hidden rounded-lg border transition",
+                        inDraft ? "ring-2 ring-primary ring-offset-2" : "hover:border-foreground/40",
+                      )}
+                      onClick={() => {
+                        if (inDraft) {
+                          setDraft({ ...draft, photos: draft.photos.filter((u) => u !== p.url) });
+                        } else {
+                          setDraft({ ...draft, photos: [...draft.photos, p.url] });
+                        }
+                      }}
+                      title={
+                        inDraft
+                          ? "Tap to remove from this item"
+                          : used
+                            ? "Already used on an item — tap to add anyway"
+                            : "Tap to add to this item"
+                      }
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.url} alt="Library photo" className="aspect-square w-full object-cover" />
+                      {inDraft && (
+                        <Badge className="absolute top-1 right-1">
+                          <Check className="size-3" /> Added
+                        </Badge>
+                      )}
+                      {!inDraft && used && (
+                        <Badge variant="secondary" className="absolute top-1 right-1">
+                          Used
+                        </Badge>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <label>Sold date</label>
-                <input type="date" value={draft.soldDate} onChange={(e) => setDraft({ ...draft, soldDate: e.target.value })} />
+            )}
+            {draft.photos.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {draft.photos.map((p, i) => (
+                  <span key={i} className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p} alt={`Photo ${i + 1}`} className="h-20 w-20 rounded-lg border object-cover" />
+                    {i === 0 && <Badge className="absolute top-1 left-1">First</Badge>}
+                    <Button
+                      variant="destructive"
+                      size="icon-xs"
+                      className="absolute top-1 right-1"
+                      onClick={() => setDraft({ ...draft, photos: draft.photos.filter((_, j) => j !== i) })}
+                      title="Remove photo"
+                    >
+                      <X />
+                    </Button>
+                    <span className="absolute bottom-1 left-1 flex gap-1">
+                      <Button
+                        variant="secondary"
+                        size="icon-xs"
+                        disabled={i === 0}
+                        onClick={() => moveDraftPhoto(i, -1)}
+                        title="Move earlier"
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="icon-xs"
+                        disabled={i === draft.photos.length - 1}
+                        onClick={() => moveDraftPhoto(i, 1)}
+                        title="Move later"
+                      >
+                        <ChevronRight />
+                      </Button>
+                      {i !== 0 && (
+                        <Button
+                          variant="secondary"
+                          size="icon-xs"
+                          onClick={() => moveDraftPhoto(i, "first")}
+                          title="Make first photo"
+                        >
+                          <Star />
+                        </Button>
+                      )}
+                    </span>
+                  </span>
+                ))}
               </div>
-              <div>
-                <label>Postage (AUD)</label>
-                <input type="number" min="0" step="0.01" value={draft.postage} onChange={(e) => setDraft({ ...draft, postage: Number(e.target.value) })} />
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="item-cost">Paid (AUD)</Label>
+                <Input
+                  id="item-cost"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={draft.cost}
+                  onChange={(e) => setDraft({ ...draft, cost: Number(e.target.value) })}
+                />
               </div>
-              <div>
-                <label>Fees (AUD)</label>
-                <input type="number" min="0" step="0.01" value={draft.fees} onChange={(e) => setDraft({ ...draft, fees: Number(e.target.value) })} />
+              <div className="grid gap-2">
+                <Label htmlFor="item-price">Asking price (AUD)</Label>
+                <Input
+                  id="item-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={draft.askingPrice}
+                  onChange={(e) =>
+                    setDraft({ ...draft, askingPrice: e.target.value === "" ? 0 : Number(e.target.value) })
+                  }
+                />
               </div>
             </div>
-          </details>
+            <div className="grid gap-2">
+              <Label htmlFor="item-desc">Description</Label>
+              <Textarea
+                id="item-desc"
+                value={draft.description}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                placeholder="The description everything else is generated from."
+              />
+            </div>
 
-          <div className="row" style={{ marginTop: 16 }}>
-            <button className="btn primary" onClick={handleSaveForm}>{editingId ? "Save changes" : "Add item"}</button>
-            <button className="btn" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</button>
-          </div>
-        </section>
+            <Accordion
+              value={[...(showMore ? ["more"] : []), ...(showSell ? ["sell"] : [])]}
+              onValueChange={(v) => {
+                setShowMore(v.includes("more"));
+                setShowSell(v.includes("sell"));
+              }}
+              className="border-t"
+            >
+              <AccordionItem value="more">
+                <AccordionTrigger>More details</AccordionTrigger>
+                <AccordionContent className="grid gap-4">
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-category">Category</Label>
+                    <Select
+                      value={draft.category}
+                      onValueChange={(v) => setDraft({ ...draft, category: v as Category })}
+                    >
+                      <SelectTrigger id="item-category" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CATEGORIES.map((c) => (
+                          <SelectItem key={c} value={c}>
+                            {c}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-era">Era / brand</Label>
+                    <Input
+                      id="item-era"
+                      value={draft.eraBrand}
+                      onChange={(e) => setDraft({ ...draft, eraBrand: e.target.value })}
+                      placeholder="e.g. 1985 Lanard Toys"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-condition">Condition</Label>
+                    <Input
+                      id="item-condition"
+                      value={draft.condition}
+                      onChange={(e) => setDraft({ ...draft, condition: e.target.value })}
+                      placeholder="e.g. Used (like new)"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-completeness">Completeness notes</Label>
+                    <Textarea
+                      id="item-completeness"
+                      value={draft.completeness}
+                      onChange={(e) => setDraft({ ...draft, completeness: e.target.value })}
+                      placeholder="Box, instructions, parts included / missing…"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-source">Source</Label>
+                    <Input
+                      id="item-source"
+                      value={draft.source}
+                      onChange={(e) => setDraft({ ...draft, source: e.target.value })}
+                      placeholder="e.g. Facebook Marketplace"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-bought">Date bought</Label>
+                    <Input
+                      id="item-bought"
+                      type="date"
+                      value={draft.dateBought}
+                      onChange={(e) => setDraft({ ...draft, dateBought: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-pickup">Pickup location</Label>
+                    <Input
+                      id="item-pickup"
+                      value={draft.pickupLocation}
+                      onChange={(e) => setDraft({ ...draft, pickupLocation: e.target.value })}
+                      placeholder="e.g. Modbury Heights, Adelaide"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-notes">Price / comp notes</Label>
+                    <Textarea
+                      id="item-notes"
+                      value={draft.priceNotes}
+                      onChange={(e) => setDraft({ ...draft, priceNotes: e.target.value })}
+                      placeholder="Sold comps, resale estimates, what to check…"
+                    />
+                  </div>
+                  {draft.status === "Sold" ? (
+                    <p className="text-sm text-muted-foreground">
+                      Sold — platform listings are hidden for sold items. Change the overall status back to
+                      Listed to edit them.
+                    </p>
+                  ) : (
+                    <>
+                      <h3 className="text-sm font-semibold">Platform listings</h3>
+                      {PLATFORM_NAMES.map((p) => (
+                        <div key={p} className="rounded-lg border p-3">
+                          <h4 className="text-sm font-semibold">
+                            {p === "Marketplace" ? "Facebook Marketplace" : p}
+                          </h4>
+                          <div className="mt-2 grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                              <Label>Status</Label>
+                              <Select
+                                value={draft.platforms[p].status}
+                                onValueChange={(v) =>
+                                  setDraft({
+                                    ...draft,
+                                    platforms: {
+                                      ...draft.platforms,
+                                      [p]: { ...draft.platforms[p], status: v as PlatformStatus },
+                                    },
+                                  })
+                                }
+                              >
+                                <SelectTrigger className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {PLATFORM_STATUSES.map((s) => (
+                                    <SelectItem key={s} value={s}>
+                                      {s}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="grid gap-2">
+                              <Label>Listed date</Label>
+                              <Input
+                                type="date"
+                                value={draft.platforms[p].listedDate}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    platforms: {
+                                      ...draft.platforms,
+                                      [p]: { ...draft.platforms[p], listedDate: e.target.value },
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-4 grid gap-2">
+                            <Label>Listing URL</Label>
+                            <Input
+                              value={draft.platforms[p].url}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  platforms: {
+                                    ...draft.platforms,
+                                    [p]: { ...draft.platforms[p], url: e.target.value },
+                                  },
+                                })
+                              }
+                              placeholder="https://…"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="sell">
+                <AccordionTrigger>When it sells</AccordionTrigger>
+                <AccordionContent className="grid gap-4">
+                  <div className="grid gap-2">
+                    <Label htmlFor="item-status">Overall status</Label>
+                    <Select
+                      value={draft.status}
+                      onValueChange={(v) => {
+                        const nextStatus = v as ItemStatus;
+                        setDraft({
+                          ...draft,
+                          status: nextStatus,
+                          soldDate:
+                            nextStatus === "Sold" && !draft.soldDate ? todayLocal() : draft.soldDate,
+                        });
+                      }}
+                    >
+                      <SelectTrigger id="item-status" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ITEM_STATUSES.map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {STATUS_LABELS[s]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="item-sold-price">Sold price (AUD)</Label>
+                      <Input
+                        id="item-sold-price"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.soldPrice}
+                        onChange={(e) => setDraft({ ...draft, soldPrice: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="item-sold-date">Sold date</Label>
+                      <Input
+                        id="item-sold-date"
+                        type="date"
+                        value={draft.soldDate}
+                        onChange={(e) => setDraft({ ...draft, soldDate: e.target.value })}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="item-postage">Postage (AUD)</Label>
+                      <Input
+                        id="item-postage"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.postage}
+                        onChange={(e) => setDraft({ ...draft, postage: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="item-fees">Fees (AUD)</Label>
+                      <Input
+                        id="item-fees"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.fees}
+                        onChange={(e) => setDraft({ ...draft, fees: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handleSaveForm}>{editingId ? "Save changes" : "Add item"}</Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowForm(false);
+                  setEditingId(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {selected ? (
-        <section>
-          <button className="btn small" onClick={() => setSelectedId(null)}>← Back to stock</button>
+        <section className="mt-6">
+          <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
+            <ArrowLeft /> Back to stock
+          </Button>
           {selected.photos.length > 0 && (
-            <div className="photos" style={{ marginTop: 12 }}>
-              {selected.photos.map((p, i) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={i} src={p} alt={`${selected.title} photo ${i + 1}`} className={i === 0 ? "hero detail-hero" : ""} />
-              ))}
+            <div className="mt-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={selected.photos[0]}
+                alt={selected.title}
+                className="max-h-[420px] w-full rounded-lg border bg-muted object-contain"
+              />
+              {selected.photos.length > 1 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selected.photos.slice(1).map((p, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={i}
+                      src={p}
+                      alt={`${selected.title} photo ${i + 2}`}
+                      className="h-20 w-20 rounded-lg border object-cover"
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
-          <div style={{ marginTop: 12 }}>
-            <span className={`pill${selected.status === "Sold" ? " sold" : ""}`}>{stageLabel(selected)}</span>
-            <span className="pill">{selected.category}</span>
-            {selected.isSample && <span className="pill sample">Sample</span>}
-            {isStale(selected) && <span className="pill stale">Stale — listed {daysListed(selected)} days</span>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Badge variant={selected.status === "Sold" ? "default" : "secondary"}>{stageLabel(selected)}</Badge>
+            <Badge variant="outline">{selected.category}</Badge>
+            {selected.isSample && <Badge variant="outline">Sample</Badge>}
+            {isStale(selected) && (
+              <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-950">
+                Stale — listed {daysListed(selected)} days
+              </Badge>
+            )}
           </div>
-          <h2>{selected.title}</h2>
-          <p className="price-line">Paid {aud(selected.cost)} · Asking {aud(selected.askingPrice)}{selected.status === "Sold" ? ` · Sold ${aud(selected.soldPrice)}` : ""}</p>
-          {selected.description && <p className="desc">{selected.description}</p>}
-          <p className="meta">
-            {[selected.eraBrand, selected.condition, selected.source, selected.pickupLocation, selected.dateBought ? `Bought ${selected.dateBought}` : ""].filter(Boolean).join(" · ")}
+          <h2 className="mt-3 text-2xl font-semibold tracking-tight">{selected.title}</h2>
+          <p className="mt-1 text-sm font-medium">
+            Paid {aud(selected.cost)} · Asking {aud(selected.askingPrice)}
+            {selected.status === "Sold" ? ` · Sold ${aud(selected.soldPrice)}` : ""}
           </p>
-          {selected.completeness && <p className="meta">Completeness: {selected.completeness}</p>}
-          {selected.priceNotes && <p className="meta">Notes: {selected.priceNotes}</p>}
+          {selected.description && (
+            <p className="mt-3 text-sm whitespace-pre-wrap">{selected.description}</p>
+          )}
+          <p className="mt-3 text-sm text-muted-foreground">
+            {[selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")}
+          </p>
+          {selected.completeness && (
+            <p className="mt-1 text-sm text-muted-foreground">Completeness: {selected.completeness}</p>
+          )}
+          {selected.priceNotes && (
+            <p className="mt-1 text-sm text-muted-foreground">Notes: {selected.priceNotes}</p>
+          )}
 
           {selected.status === "Sold" ? (
-            <div className="sold-summary">
-              <h3 style={{ margin: "0 0 4px" }}>Sold</h3>
-              <p style={{ margin: "0 0 4px" }}>
-                <strong>Sold for {aud(selected.soldPrice)}</strong>
-                {selected.soldDate ? ` · ${selected.soldDate}` : ""}
-                {(() => {
-                  const soldOn = PLATFORM_NAMES.filter((p) => selected.platforms[p].status === "Sold");
-                  return soldOn.length > 0 ? ` · via ${soldOn.map((p) => (p === "Marketplace" ? "Facebook Marketplace" : p)).join(", ")}` : "";
-                })()}
-              </p>
-              <p style={{ margin: 0 }}>
-                Paid {aud(selected.cost)} · Profit {aud(realisedProfit(selected))}
-                {selected.postage || selected.fees ? ` · Postage ${aud(selected.postage)} · Fees ${aud(selected.fees)}` : " · No postage or fees"}
-              </p>
-            </div>
+            <Card className="mt-4 bg-muted/50">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Sold</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm">
+                <p>
+                  <strong>Sold for {aud(selected.soldPrice)}</strong>
+                  {selected.soldDate ? ` · ${selected.soldDate}` : ""}
+                  {(() => {
+                    const soldOn = PLATFORM_NAMES.filter((p) => selected.platforms[p].status === "Sold");
+                    return soldOn.length > 0 ? ` · via ${soldOn.join(", ")}` : "";
+                  })()}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  Paid {aud(selected.cost)} · Profit {aud(realisedProfit(selected))}
+                  {selected.postage > 0 || selected.fees > 0 ? ` (postage ${aud(selected.postage)} · fees ${aud(selected.fees)})` : " · no postage or fees"}
+                </p>
+              </CardContent>
+            </Card>
           ) : (
             <>
-            <h3>Sell it</h3>
-            <div className="plat-tabs">
-              {PLATFORM_NAMES.map((p) => (
-                <button key={p} className={activePlatform === p ? "active" : ""} onClick={() => setActivePlatform(p)}>
-                  {p === "Marketplace" ? "Facebook Marketplace" : p}
-                  <span className="plat-badge">{selected.platforms[p].status}</span>
-                </button>
-              ))}
-            </div>
+              <h3 className="mt-6 text-base font-semibold">Sell it</h3>
+              <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)} className="mt-2">
+                <TabsList variant="line">
+                  {PLATFORM_NAMES.map((p) => (
+                    <TabsTrigger key={p} value={p}>
+                      {p === "Marketplace" ? "Facebook Marketplace" : p}
+                      <Badge variant="secondary" className="ml-1">
+                        {selected.platforms[p].status}
+                      </Badge>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+              {(() => {
+                const p = activePlatform;
+                const info = selected.platforms[p];
+                const text = platformDescription(p, selected);
+                return (
+                  <Card className="mt-4">
+                    <CardContent className="grid gap-4 pt-6">
+                      <p className="text-xs text-muted-foreground">{platformHint(p)}</p>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-2">
+                          <Label>Status</Label>
+                          <Select
+                            value={info.status}
+                            onValueChange={(v) => updatePlatform(selected, p, { status: v as PlatformStatus })}
+                          >
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {PLATFORM_STATUSES.map((s) => (
+                                <SelectItem key={s} value={s}>
+                                  {s}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="grid gap-2">
+                          <Label>Listed date</Label>
+                          <Input
+                            type="date"
+                            value={info.listedDate}
+                            onChange={(e) => updatePlatform(selected, p, { listedDate: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Listing URL</Label>
+                        <Input
+                          value={info.url}
+                          onChange={(e) => updatePlatform(selected, p, { url: e.target.value })}
+                          placeholder="https://…"
+                        />
+                      </div>
+                      <pre className="max-h-[220px] overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
+                        {text}
+                      </pre>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => copyText(text)}>
+                          <Copy /> Copy {p} description
+                        </Button>
+                        {info.url && (
+                          <a
+                            href={info.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                          >
+                            Open listing <ExternalLink className="size-3.5" />
+                          </a>
+                        )}
+                      </div>
+                      {p === "eBay" && (
+                        <div className="border-t pt-4">
+                          <h4 className="text-sm font-semibold">eBay listing</h4>
+                          {ebayStatus === null ? (
+                            <p className="mt-1 text-xs text-muted-foreground">Checking eBay…</p>
+                          ) : !ebayStatus.configured ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              eBay isn’t connected yet. Add the eBay keys in Vercel env vars — see the README,
+                              “eBay listing”. Sandbox only for now.
+                            </p>
+                          ) : !ebayStatus.connected ? (
+                            <>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                eBay keys are set, but the connection didn’t work
+                                {ebayStatus.error ? `: ${ebayStatus.error}` : "."}
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    window.location.href = "/api/ebay/auth";
+                                  }}
+                                >
+                                  Connect eBay
+                                </Button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                eBay connected (
+                                {ebayStatus.environment === "sandbox"
+                                  ? "sandbox — test listings only"
+                                  : "production"}
+                                ).
+                              </p>
+                              {selected.ebayDraftStatus === "draft" && selected.ebayOfferId ? (
+                                <>
+                                  <p className="mt-2 text-sm">
+                                    Draft on eBay — offer {selected.ebayOfferId}. Not live yet, buyers can’t see
+                                    it.
+                                  </p>
+                                  {ebayFees ? (
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                      eBay fees: about {aud(ebayFees.total)} on a {aud(selected.askingPrice)}{" "}
+                                      sale
+                                      {ebayFees.lines.length > 0
+                                        ? ` (${ebayFees.lines.map((l) => `${l.type}: ${aud(l.value)}`).join(" · ")})`
+                                        : ""}
+                                      .
+                                    </p>
+                                  ) : (
+                                    <p className="mt-1 text-xs text-muted-foreground">Checking fees…</p>
+                                  )}
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    <Button size="sm" disabled={ebayBusy} onClick={() => publishEbay(selected)}>
+                                      {ebayBusy ? "Publishing…" : "Publish on eBay"}
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={ebayBusy}
+                                      onClick={() => sendEbayDraft(selected)}
+                                    >
+                                      Send a fresh draft
+                                    </Button>
+                                  </div>
+                                </>
+                              ) : selected.ebayDraftStatus === "published" ? (
+                                <p className="mt-2 text-sm">
+                                  Live on eBay — the listing link is in the URL box above.
+                                </p>
+                              ) : (
+                                <>
+                                  {!isSupabaseConfigured && (
+                                    <p className="text-xs text-muted-foreground">
+                                      Set up Supabase first — drafts need it.
+                                    </p>
+                                  )}
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    <Button
+                                      size="sm"
+                                      disabled={
+                                        ebayBusy ||
+                                        !isSupabaseConfigured ||
+                                        selected.askingPrice <= 0 ||
+                                        selected.photos.filter((u) => u.startsWith("http")).length === 0
+                                      }
+                                      onClick={() => sendEbayDraft(selected)}
+                                    >
+                                      {ebayBusy ? "Sending draft…" : "Send to eBay (draft)"}
+                                    </Button>
+                                  </div>
+                                  {selected.askingPrice <= 0 && (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Set an asking price first — eBay needs a price.
+                                    </p>
+                                  )}
+                                  {selected.photos.filter((u) => u.startsWith("http")).length === 0 && (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Add a photo first — eBay needs a photo link.
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                              {ebayMsg && <p className="mt-2 text-xs font-medium text-destructive">{ebayMsg}</p>}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
             </>
           )}
-          {selected.status !== "Sold" && (() => {
-            const p = activePlatform;
-            const info = selected.platforms[p];
-            const text = platformDescription(p, selected);
-            const key = `${selected.id}-${p}`;
-            return (
-              <div className="platform">
-                <p className="hint">{platformHint(p)}</p>
-                <div className="fields">
-                  <div>
-                    <label>Status</label>
-                    <select value={info.status} onChange={(e) => updatePlatform(selected, p, { status: e.target.value as PlatformStatus })}>
-                      {PLATFORM_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label>Listed date</label>
-                    <input type="date" value={info.listedDate} onChange={(e) => updatePlatform(selected, p, { listedDate: e.target.value })} />
-                  </div>
-                </div>
-                <label>Listing URL</label>
-                <input value={info.url} onChange={(e) => updatePlatform(selected, p, { url: e.target.value })} placeholder="https://…" />
-                <pre>{text}</pre>
-                <div className="row">
-                  <button className="btn small" onClick={() => copyText(key, text)}>
-                    {copiedKey === key ? "✓ Copied" : `Copy ${p} description`}
-                  </button>
-                  {info.url && <a href={info.url} target="_blank" rel="noreferrer">Open listing ↗</a>}
-                </div>
-                {p === "eBay" && (
-                  <div style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-                    <h4>eBay listing</h4>
-                    {ebayStatus === null ? (
-                      <p className="hint">Checking eBay…</p>
-                    ) : !ebayStatus.configured ? (
-                      <p className="hint">eBay isn’t connected yet. Add the eBay keys in Vercel env vars — see the README, “eBay listing”. Sandbox only for now.</p>
-                    ) : !ebayStatus.connected ? (
-                      <>
-                        <p className="hint">eBay keys are set, but the connection didn’t work{ebayStatus.error ? `: ${ebayStatus.error}` : "."}</p>
-                        <div className="row">
-                          <a className="btn small" href="/api/ebay/auth">Connect eBay</a>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <p className="hint">eBay connected ({ebayStatus.environment === "sandbox" ? "sandbox — test listings only" : "production"}).</p>
-                        {selected.ebayDraftStatus === "draft" && selected.ebayOfferId ? (
-                          <>
-                            <p className="meta">Draft on eBay — offer {selected.ebayOfferId}. Not live yet, buyers can’t see it.</p>
-                            {ebayFees ? (
-                              <p className="meta">eBay fees: about {aud(ebayFees.total)}{ebayFees.lines.length > 0 ? ` (${ebayFees.lines.map((l) => `${l.type.replace(/_/g, " ").toLowerCase()}: ${aud(l.value)}`).join(", ")})` : ""}</p>
-                            ) : (
-                              <p className="hint">Checking fees…</p>
-                            )}
-                            <div className="row">
-                              <button className="btn primary small" disabled={ebayBusy} onClick={() => publishEbay(selected)}>
-                                {ebayBusy ? "Publishing…" : "Publish on eBay"}
-                              </button>
-                              <button className="btn small" disabled={ebayBusy} onClick={() => sendEbayDraft(selected)}>Send a fresh draft</button>
-                            </div>
-                          </>
-                        ) : selected.ebayDraftStatus === "published" ? (
-                          <p className="meta">Live on eBay — the listing link is in the URL box above.</p>
-                        ) : (
-                          <>
-                            {!isSupabaseConfigured && <p className="hint">Set up Supabase first — drafts need it.</p>}
-                            <div className="row">
-                              <button
-                                className="btn small"
-                                disabled={ebayBusy || !isSupabaseConfigured || selected.askingPrice <= 0 || selected.photos.filter((u) => u.startsWith("http")).length === 0}
-                                onClick={() => sendEbayDraft(selected)}
-                              >
-                                {ebayBusy ? "Sending draft…" : "Send to eBay (draft)"}
-                              </button>
-                            </div>
-                            {selected.askingPrice <= 0 && <p className="hint">Set an asking price first — eBay needs a price.</p>}
-                            {selected.photos.filter((u) => u.startsWith("http")).length === 0 && <p className="hint">Add a photo first — eBay needs a photo link.</p>}
-                          </>
-                        )}
-                        {ebayMsg && <p className="hint" style={{ color: "var(--accent)" }}>{ebayMsg}</p>}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
 
-          <div className="sticky-bar">
-            <button className="btn" onClick={() => openEdit(selected)}>Edit</button>
-            <button className="btn" onClick={() => createPostFromItem(selected)}>Create post</button>
+          <div className="sticky bottom-0 mt-6 flex flex-wrap gap-2 border-t bg-background/95 py-3 backdrop-blur">
+            <Button variant="outline" onClick={() => openEdit(selected)}>
+              <Pencil /> Edit
+            </Button>
+            <Button variant="outline" onClick={() => createPostFromItem(selected)}>
+              <ImagePlus /> Create post
+            </Button>
             {selected.status !== "Sold" && (
-              <button className="btn sold-btn" onClick={() => markAsSold(selected)}>Mark as sold</button>
+              <Button onClick={() => markAsSold(selected)}>Mark as sold</Button>
             )}
-            <button className="btn danger" onClick={() => handleDelete(selected.id, selected.title)}>Delete</button>
+            <Button variant="destructive" onClick={() => handleDelete(selected.id, selected.title)}>
+              <Trash2 /> Delete
+            </Button>
           </div>
+
           {posts.filter((p) => p.itemId === selected.id).length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <h3 style={{ marginBottom: 4 }}>Posts for this item</h3>
-              {posts.filter((p) => p.itemId === selected.id).map((p) => (
-                <button key={p.id} className="todo-row" onClick={() => { setPostDraft(p); setTab("social"); setSelectedId(null); }}>
-                  <span>{p.status === "Posted" ? "✓ " : ""}{p.caption.split("\n")[0] || "Untitled post"}</span>
-                  <span className="count">{p.status}{p.scheduledDate ? ` · ${p.scheduledDate}` : ""}</span>
-                </button>
-              ))}
+            <div className="mt-6">
+              <h3 className="mb-2 text-base font-semibold">Posts for this item</h3>
+              <div className="grid gap-2">
+                {posts
+                  .filter((p) => p.itemId === selected.id)
+                  .map((p) => (
+                    <Button
+                      key={p.id}
+                      variant="outline"
+                      className="h-auto w-full justify-between py-3"
+                      onClick={() => {
+                        setPostDraft(p);
+                        setTab("social");
+                        setSelectedId(null);
+                      }}
+                    >
+                      <span className="truncate text-left">
+                        {p.status === "Posted" ? "✓ " : ""}
+                        {p.caption.split("\n")[0] || "Untitled post"}
+                      </span>
+                      <Badge variant="secondary" className="ml-2 shrink-0">
+                        {p.status}
+                        {p.scheduledDate ? ` · ${p.scheduledDate}` : ""}
+                      </Badge>
+                    </Button>
+                  ))}
+              </div>
             </div>
           )}
         </section>
       ) : tab === "overview" ? (
-        <section>
-          <section className="dash" aria-label="Dashboard">
-            <div className="stat"><div className="k">Stock cost</div><div className="v">{aud(dashboard.totalStockCost)}</div><div className="s">cost of unsold stock</div></div>
-            <div className="stat"><div className="k">Listed value</div><div className="v">{aud(dashboard.totalListedValue)}</div><div className="s">asking price of listed items</div></div>
-            <div className="stat"><div className="k">Total sold</div><div className="v">{aud(dashboard.totalSold)}</div><div className="s">{dashboard.soldCount} item{dashboard.soldCount === 1 ? "" : "s"} sold</div></div>
-            <div className="stat"><div className="k">Sold this week</div><div className="v">{aud(dashboard.soldThisWeek)}</div><div className="s">target pace: {aud(WEEKLY_PACE)} / week</div></div>
-            <div className="stat"><div className="k">Profit so far</div><div className="v">{aud(dashboard.profit)}</div><div className="s">sold price − cost − postage − fees</div></div>
-            <div className="stat">
-              <div className="k">Goal: $50,000</div>
-              <div className="v">{progressPct.toFixed(1)}%</div>
-              <div className="progress"><div style={{ width: `${progressPct}%` }} /></div>
-              <div className="s">{aud(GOAL - dashboard.totalSold)} to go</div>
-            </div>
-          </section>
-          <h2>Next up</h2>
-          <button className="todo-row" onClick={() => jumpToChip("needs-photo")}>
-            <span>Needs photo</span><span className="count">{dashboard.needsPhoto}</span>
-          </button>
-          <button className="todo-row" onClick={() => jumpToChip("to-list")}>
-            <span>Ready to list</span><span className="count">{dashboard.toList}</span>
-          </button>
-          <button className="todo-row" onClick={() => jumpToChip("stale")}>
-            <span>Stale — listed 30+ days</span><span className="count">{dashboard.staleCount}</span>
-          </button>
-          <div className="row" style={{ marginTop: 16 }}>
-            <button className="btn" onClick={exportCsv} disabled={items.length === 0}>Export CSV</button>
+        <section className="mt-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Stock cost</CardDescription>
+                <CardTitle className="text-2xl">{aud(dashboard.totalStockCost)}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 text-xs text-muted-foreground">cost of unsold stock</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Listed value</CardDescription>
+                <CardTitle className="text-2xl">{aud(dashboard.totalListedValue)}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 text-xs text-muted-foreground">asking prices of listed items</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Total sold</CardDescription>
+                <CardTitle className="text-2xl">{aud(dashboard.totalSold)}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 text-xs text-muted-foreground">of the $50,000 goal</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Sold this week</CardDescription>
+                <CardTitle className="text-2xl">{aud(dashboard.soldThisWeek)}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 text-xs text-muted-foreground">sales dated within the last 7 days</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Profit</CardDescription>
+                <CardTitle className="text-2xl">{aud(dashboard.profit)}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 text-xs text-muted-foreground">on sold items, after postage and fees</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs uppercase tracking-wide">Goal: $50,000</CardDescription>
+                <CardTitle className="text-2xl">{progressPct.toFixed(1)}%</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-2 pt-0">
+                <Progress value={progressPct} className="h-2" />
+                <p className="text-xs text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</p>
+              </CardContent>
+            </Card>
+          </div>
+          <h2 className="mt-8 text-lg font-semibold">Next up</h2>
+          <div className="mt-3 grid gap-2">
+            <Button
+              variant="outline"
+              className="h-auto w-full justify-between py-3"
+              onClick={() => jumpToChip("needs-photo")}
+            >
+              <span>Needs photo</span>
+              <Badge>{dashboard.needsPhoto}</Badge>
+            </Button>
+            <Button
+              variant="outline"
+              className="h-auto w-full justify-between py-3"
+              onClick={() => jumpToChip("to-list")}
+            >
+              <span>Ready to list</span>
+              <Badge>{dashboard.toList}</Badge>
+            </Button>
+            <Button
+              variant="outline"
+              className="h-auto w-full justify-between py-3"
+              onClick={() => jumpToChip("stale")}
+            >
+              <span>Stale (30+ days)</span>
+              <Badge>{dashboard.staleCount}</Badge>
+            </Button>
+          </div>
+          <div className="mt-6">
+            <Button variant="outline" onClick={exportCsv} disabled={items.length === 0}>
+              <Download /> Export CSV
+            </Button>
           </div>
         </section>
       ) : tab === "social" ? (
-        <section>
-          <h2>Social — Instagram posts</h2>
-          <p className="meta">
-            Plan and draft Instagram posts linked to your items. Pick a photo, edit the caption
-            and hashtags, set a date — then copy the caption and post it from your phone.
-            This app never posts to Instagram for you.
+        <section className="mt-6">
+          <h2 className="text-xl font-semibold tracking-tight">Social — Instagram posts</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Plan and draft Instagram posts linked to your items. Pick a photo, edit the caption and hashtags,
+            set a date — then copy the caption and post it from your phone. This app never posts to Instagram
+            for you.
           </p>
           {socialMissing && (
-            <div className="banner error">
-              The social posts table is not in Supabase yet. Re-run <code>supabase/schema.sql</code> in the
-              Supabase SQL Editor, then reload this page.
-            </div>
+            <Alert variant="destructive" className="mt-4">
+              <TriangleAlert className="size-4" />
+              <AlertTitle>Social posts table missing</AlertTitle>
+              <AlertDescription>
+                Re-run supabase/schema.sql in the Supabase SQL Editor, then reload this page.
+              </AlertDescription>
+            </Alert>
           )}
-          <div className="row" style={{ marginBottom: 12 }}>
-            <button className="btn primary" onClick={() => setPostDraft(emptySocialPost())}>+ New post</button>
+          <div className="mt-4">
+            <Button onClick={() => setPostDraft(emptySocialPost())}>
+              <Plus /> New post
+            </Button>
           </div>
 
-          {postDraft && (() => {
-            const linkedItem = postDraft.itemId ? items.find((i) => i.id === postDraft.itemId) || null : null;
-            const photoChoices = [...new Set([...(linkedItem ? linkedItem.photos : []), ...library.map((p) => p.url)])];
-            const fullCaption = [postDraft.caption.trim(), postDraft.hashtags.trim()].filter(Boolean).join("\n\n");
-            const copyKey = `social-${postDraft.id}`;
-            return (
-              <section className="form">
-                <h2>{posts.some((p) => p.id === postDraft.id) ? "Edit post" : "New post"}</h2>
-                {postDraft.itemTitle && <p className="meta">Linked item: {postDraft.itemTitle}</p>}
-                <label>Photo</label>
-                {photoChoices.length > 0 ? (
-                  <div className="lib-grid">
-                    {photoChoices.map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        className={`lib-thumb${postDraft.photoUrl === u ? " picked" : ""}`}
-                        onClick={() => setPostDraft({ ...postDraft, photoUrl: u })}
-                        title="Use this photo for the post"
+          {postDraft &&
+            (() => {
+              const linkedItem = postDraft.itemId
+                ? items.find((i) => i.id === postDraft.itemId) || null
+                : null;
+              const photoChoices = linkedItem
+                ? linkedItem.photos
+                : Array.from(
+                    new Set([...items.flatMap((i) => i.photos), ...library.map((l) => l.url)]),
+                  );
+              const fullCaption = `${postDraft.caption}${postDraft.hashtags ? `\n\n${postDraft.hashtags}` : ""}`;
+              return (
+                <Card className="mt-4">
+                  <CardHeader>
+                    <CardTitle>
+                      {posts.some((p) => p.id === postDraft.id) ? "Edit post" : "New post"}
+                    </CardTitle>
+                    {postDraft.itemTitle && (
+                      <CardDescription>Linked item: {postDraft.itemTitle}</CardDescription>
+                    )}
+                  </CardHeader>
+                  <CardContent className="grid gap-4">
+                    <div className="grid gap-2">
+                      <Label>Photo</Label>
+                      {photoChoices.length > 0 ? (
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+                          {photoChoices.map((u) => (
+                            <button
+                              key={u}
+                              type="button"
+                              className={cn(
+                                "relative overflow-hidden rounded-lg border transition",
+                                postDraft.photoUrl === u
+                                  ? "ring-2 ring-primary ring-offset-2"
+                                  : "hover:border-foreground/40",
+                              )}
+                              onClick={() => setPostDraft({ ...postDraft, photoUrl: u })}
+                              title="Use this photo for the post"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={u} alt="Post photo option" className="aspect-square w-full object-cover" />
+                              {postDraft.photoUrl === u && (
+                                <Badge className="absolute top-1 right-1">
+                                  <Check className="size-3" /> Photo
+                                </Badge>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          No photos yet — add photos to the item, or upload some to the Photos tab first. You
+                          can still draft the caption.
+                        </p>
+                      )}
+                    </div>
+                    {postDraft.photoUrl && (
+                      <div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setPostDraft({ ...postDraft, photoUrl: "" })}
+                        >
+                          Remove photo
+                        </Button>
+                      </div>
+                    )}
+                    <div className="grid gap-2">
+                      <Label>Caption</Label>
+                      <Textarea
+                        value={postDraft.caption}
+                        onChange={(e) => setPostDraft({ ...postDraft, caption: e.target.value })}
+                        placeholder="Write the caption…"
+                        rows={8}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Hashtags</Label>
+                      <Input
+                        value={postDraft.hashtags}
+                        onChange={(e) => setPostDraft({ ...postDraft, hashtags: e.target.value })}
+                        placeholder="#vintage #retro …"
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="grid gap-2">
+                        <Label>Status</Label>
+                        <Select
+                          value={postDraft.status}
+                          onValueChange={(v) => setPostDraft({ ...postDraft, status: v as PostStatus })}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {POST_STATUSES.map((s) => (
+                              <SelectItem key={s} value={s}>
+                                {s}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Scheduled date</Label>
+                        <Input
+                          type="date"
+                          value={postDraft.scheduledDate}
+                          onChange={(e) => setPostDraft({ ...postDraft, scheduledDate: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        onClick={async () => {
+                          const ok = await savePost(postDraft);
+                          if (ok) {
+                            setPostDraft(null);
+                            toast.success("Post saved");
+                          }
+                        }}
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={u} alt="Post photo option" />
-                        {postDraft.photoUrl === u && <span className="lib-badge picked-badge">✓ Photo</span>}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="meta">No photos yet — add photos to the item, or upload some to the Photos tab first. You can still draft the caption.</p>
-                )}
-                {postDraft.photoUrl && (
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <button className="btn small" onClick={() => setPostDraft({ ...postDraft, photoUrl: "" })}>Remove photo</button>
-                  </div>
-                )}
-                <label style={{ marginTop: 12 }}>Caption</label>
-                <textarea value={postDraft.caption} onChange={(e) => setPostDraft({ ...postDraft, caption: e.target.value })} placeholder="Write the caption…" rows={8} />
-                <label>Hashtags</label>
-                <input value={postDraft.hashtags} onChange={(e) => setPostDraft({ ...postDraft, hashtags: e.target.value })} placeholder="#vintage #retro …" />
-                <div className="cols">
-                  <div>
-                    <label>Status</label>
-                    <select value={postDraft.status} onChange={(e) => setPostDraft({ ...postDraft, status: e.target.value as PostStatus })}>
-                      {POST_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label>Scheduled date</label>
-                    <input type="date" value={postDraft.scheduledDate} onChange={(e) => setPostDraft({ ...postDraft, scheduledDate: e.target.value })} />
-                  </div>
-                </div>
-                <div className="row" style={{ marginTop: 16 }}>
-                  <button className="btn primary" onClick={async () => { const ok = await savePost(postDraft); if (ok) setPostDraft(null); }}>Save post</button>
-                  <button className="btn" onClick={() => copyText(copyKey, fullCaption)}>{copiedKey === copyKey ? "✓ Copied" : "Copy caption"}</button>
-                  <button className="btn" onClick={() => setPostDraft(null)}>Cancel</button>
-                  {posts.some((p) => p.id === postDraft.id) && (
-                    <button className="btn danger" onClick={() => deletePost(postDraft)}>Delete</button>
-                  )}
-                </div>
-              </section>
-            );
-          })()}
+                        Save post
+                      </Button>
+                      <Button variant="outline" onClick={() => copyText(fullCaption)}>
+                        <Copy /> Copy caption
+                      </Button>
+                      <Button variant="ghost" onClick={() => setPostDraft(null)}>
+                        Cancel
+                      </Button>
+                      {posts.some((p) => p.id === postDraft.id) && (
+                        <Button variant="destructive" onClick={() => deletePost(postDraft)}>
+                          Delete
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })()}
 
-          <p className="meta" style={{ marginTop: 12 }}>
-            {sortedPosts.length} post{sortedPosts.length === 1 ? "" : "s"} · {posts.filter((p) => p.status === "Ready").length} ready · {posts.filter((p) => p.status === "Posted").length} posted
+          <p className="mt-6 text-sm text-muted-foreground">
+            {sortedPosts.length} post{sortedPosts.length === 1 ? "" : "s"} · {sortedPosts.filter((p) => p.status === "Ready").length} ready ·{" "}
+            {sortedPosts.filter((p) => p.status === "Posted").length} posted
           </p>
           {loaded && sortedPosts.length === 0 && !postDraft && (
-            <div className="empty">
-              <p>No posts planned yet. Open any item and tap “Create post”, or start a blank one above.</p>
-            </div>
+            <Card className="mt-4 border-dashed">
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No posts planned yet. Open any item and tap “Create post”, or start a blank one above.
+              </CardContent>
+            </Card>
           )}
-          {sortedPosts.map((p) => (
-            <article className="card" key={p.id} onClick={() => { setPostDraft(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} style={{ cursor: "pointer" }}>
-              {p.photoUrl && (
-                <div className="photos">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.photoUrl} alt={p.itemTitle || "Post photo"} className="hero" />
-                </div>
-              )}
-              <div>
-                <span className={`pill${p.status === "Posted" ? " sold" : ""}`}>{p.status}</span>
-                {p.scheduledDate && <span className="pill">{p.scheduledDate}</span>}
-              </div>
-              <h3>{p.itemTitle || p.caption.split("\n")[0] || "Untitled post"}</h3>
-              {p.caption && <p className="desc">{p.caption.split("\n").slice(0, 2).join(" ")}</p>}
-              {p.hashtags && <p className="meta">{p.hashtags}</p>}
-            </article>
-          ))}
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {sortedPosts.map((p) => (
+              <Card
+                key={p.id}
+                className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md"
+                onClick={() => {
+                  setPostDraft(p);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                {p.photoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={p.photoUrl}
+                    alt={p.itemTitle || "Post photo"}
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                )}
+                <CardContent className="grid gap-2 px-4 pt-4 pb-4">
+                  <div className="flex flex-wrap gap-2">
+                    <Badge variant={p.status === "Posted" ? "default" : "secondary"}>{p.status}</Badge>
+                    {p.scheduledDate && <Badge variant="outline">{p.scheduledDate}</Badge>}
+                  </div>
+                  <h3 className="font-semibold">
+                    {p.itemTitle || p.caption.split("\n")[0] || "Untitled post"}
+                  </h3>
+                  {p.caption && (
+                    <p className="line-clamp-2 text-sm text-muted-foreground">
+                      {p.caption.split("\n").slice(0, 2).join(" ")}
+                    </p>
+                  )}
+                  {p.hashtags && <p className="text-sm text-muted-foreground">{p.hashtags}</p>}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         </section>
       ) : tab === "photos" ? (
-        <section>
-          <h2>Photo library</h2>
-          <p className="meta">
+        <section className="mt-6">
+          <h2 className="text-xl font-semibold tracking-tight">Photo library</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
             Bulk-upload your shoot photos here, then pick them when you add each item — no typing on shoot day.
             Photos are resized to a max of 1600px before upload so they stay light.
           </p>
           {libraryMissing && (
-            <div className="banner error">
-              The photo library table is not in Supabase yet. Re-run <code>supabase/schema.sql</code> in the
-              Supabase SQL Editor, then reload this page.
-            </div>
+            <Alert variant="destructive" className="mt-4">
+              <TriangleAlert className="size-4" />
+              <AlertTitle>Photo library table missing</AlertTitle>
+              <AlertDescription>
+                Re-run supabase/schema.sql in the Supabase SQL Editor, then reload this page.
+              </AlertDescription>
+            </Alert>
           )}
-          <label>Upload photos</label>
-          <input type="file" accept="image/*" multiple onChange={(e) => { handleLibraryFiles(e.target.files); e.target.value = ""; }} />
-          {uploadingLibrary && <p>Uploading photos…</p>}
-          <p className="meta" style={{ marginTop: 12 }}>
-            {library.length} photo{library.length === 1 ? "" : "s"} in the library · {unusedLibraryCount} not yet used on an item
+          <div className="mt-4 grid gap-2">
+            <Label htmlFor="library-upload">Upload photos</Label>
+            <Input
+              id="library-upload"
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => {
+                handleLibraryFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            {uploadingLibrary && <p className="text-sm text-muted-foreground">Uploading photos…</p>}
+          </div>
+          <p className="mt-4 text-sm text-muted-foreground">
+            {library.length} photo{library.length === 1 ? "" : "s"} in the library · {unusedLibraryCount} not
+            yet used on an item
           </p>
           {loaded && library.length === 0 && !uploadingLibrary && (
-            <div className="empty">
-              <p>No photos in the library yet. Upload a batch above — for example, everything from tomorrow&apos;s shoot.</p>
-            </div>
+            <Card className="mt-4 border-dashed">
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No photos in the library yet. Upload a batch above — for example, everything from tomorrow’s
+                shoot.
+              </CardContent>
+            </Card>
           )}
-          <div className="lib-grid">
+          <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
             {library.map((p) => {
               const used = usedPhotoUrls.has(p.url);
               return (
-                <span key={p.id} className="lib-thumb" style={{ cursor: "default" }}>
+                <span key={p.id} className="relative overflow-hidden rounded-lg border">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.url} alt="Library photo" />
-                  {used && <span className="lib-badge">Used</span>}
-                  <button className="btn small danger lib-delete" onClick={() => deleteLibraryPhoto(p)} title="Remove from library">✕</button>
+                  <img src={p.url} alt="Library photo" className="aspect-square w-full object-cover" />
+                  {used && (
+                    <Badge variant="secondary" className="absolute top-1 right-1">
+                      Used
+                    </Badge>
+                  )}
+                  <Button
+                    variant="destructive"
+                    size="icon-xs"
+                    className="absolute right-1 bottom-1"
+                    onClick={() => deleteLibraryPhoto(p)}
+                    title="Remove from library"
+                  >
+                    <X />
+                  </Button>
                 </span>
               );
             })}
           </div>
         </section>
       ) : (
-        <section>
-          <div className="search">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search your stock…" aria-label="Search stock" />
+        <section className="mt-6">
+          <div className="relative">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search your stock…"
+              aria-label="Search stock"
+              className="pl-9"
+            />
           </div>
-          <div className="chips">
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {CHIPS.map((c) => (
-              <button key={c.id} className={`chip${chip === c.id ? " active" : ""}`} onClick={() => setChip(c.id)}>
-                {c.label}{c.id === "needs-photo" && dashboard.needsPhoto > 0 ? ` (${dashboard.needsPhoto})` : ""}{c.id === "to-list" && dashboard.toList > 0 ? ` (${dashboard.toList})` : ""}{c.id === "stale" && dashboard.staleCount > 0 ? ` (${dashboard.staleCount})` : ""}
-              </button>
+              <Button
+                key={c.id}
+                variant={chip === c.id ? "default" : "outline"}
+                size="sm"
+                className="shrink-0 rounded-full"
+                onClick={() => setChip(c.id)}
+              >
+                {c.label}
+                {c.id === "needs-photo" && dashboard.needsPhoto > 0 ? ` (${dashboard.needsPhoto})` : ""}
+                {c.id === "to-list" && dashboard.toList > 0 ? ` (${dashboard.toList})` : ""}
+                {c.id === "stale" && dashboard.staleCount > 0 ? ` (${dashboard.staleCount})` : ""}
+                {c.id === "listed" && listedItemsCount > 0 ? ` (${listedItemsCount})` : ""}
+                {c.id === "sold" && dashboard.soldCount > 0 ? ` (${dashboard.soldCount})` : ""}
+              </Button>
             ))}
           </div>
-          <div className="toolbar-mini">
-            <label htmlFor="cat" style={{ margin: 0 }}>Category</label>
-            <select id="cat" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
-              <option value="All">All</option>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <label htmlFor="sort" style={{ margin: 0 }}>Sort</label>
-            <select id="sort" value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="newest">Newest first</option>
-              <option value="oldest-listed">Oldest listed first</option>
-              <option value="highest-profit">Highest profit first</option>
-            </select>
-            <span>{visible.length} item{visible.length === 1 ? "" : "s"}</span>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <Label htmlFor="cat-filter" className="text-muted-foreground">
+              Category
+            </Label>
+            <Select value={catFilter} onValueChange={(v) => v && setCatFilter(v)}>
+              <SelectTrigger id="cat-filter" className="w-[160px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="All">All</SelectItem>
+                {CATEGORIES.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Label htmlFor="sort-select" className="text-muted-foreground">
+              Sort
+            </Label>
+            <Select value={sort} onValueChange={(v) => v && setSort(v)}>
+              <SelectTrigger id="sort-select" className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Newest first</SelectItem>
+                <SelectItem value="oldest-listed">Oldest listed first</SelectItem>
+                <SelectItem value="highest-profit">Highest profit first</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="ml-auto">
+              {visible.length} item{visible.length === 1 ? "" : "s"}
+            </span>
           </div>
 
-          {!loaded && <p>Loading…</p>}
-
-          {loaded && items.length === 0 && !showForm && (
-            <div className="empty">
-              <h2>Your inventory is empty</h2>
-              <p>Add your first item, or load the two sample finds so you can see the layout.</p>
-              <div className="row" style={{ justifyContent: "center" }}>
-                <button className="btn primary" onClick={openAdd}>+ Add first item</button>
-                <button className="btn" onClick={loadSamples}>Load 2 sample items</button>
-              </div>
-              <p style={{ fontSize: 13 }}>Samples: Ice-Busters sno-cone maker ($20) and 5 vintage Coca-Cola Yo Yos ($25). Clearly marked as samples, and deletable.</p>
+          {!loaded && (
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <Card key={i} className="overflow-hidden p-0">
+                  <Skeleton className="aspect-[4/3] w-full rounded-none" />
+                  <CardContent className="grid gap-2 px-4 pt-4 pb-4">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
+                    <Skeleton className="h-4 w-full" />
+                  </CardContent>
+                </Card>
+              ))}
             </div>
           )}
 
-          {loaded && visible.length === 0 && items.length > 0 && (
-            <div className="empty"><p>No items match those filters. Try clearing the search or filters.</p></div>
+          {loaded && items.length === 0 && !showForm && (
+            <Card className="mt-6 border-dashed">
+              <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+                <h2 className="text-lg font-semibold">Your inventory is empty</h2>
+                <p className="text-sm text-muted-foreground">
+                  Add your first item, or load the two sample finds so you can see the layout.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={openAdd}>
+                    <Plus /> Add first item
+                  </Button>
+                  <Button variant="outline" onClick={loadSamples}>
+                    Load 2 sample items
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Samples: Ice-Busters sno-cone maker ($20) and 5 vintage Coca-Cola Yo Yos ($25). Clearly
+                  marked as samples, and deletable.
+                </p>
+              </CardContent>
+            </Card>
           )}
 
-          <div className="grid">
+          {loaded && visible.length === 0 && items.length > 0 && (
+            <Card className="mt-6 border-dashed">
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No items match those filters. Try clearing the search or filters.
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {visible.map((item) => {
               const stale = isStale(item);
               const listedDays = daysListed(item);
               return (
-                <article className="card" key={item.id} onClick={() => { setSelectedId(item.id); setActivePlatform("eBay"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+                <Card
+                  key={item.id}
+                  className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md"
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    setActivePlatform("eBay");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
                   {item.photos.length > 0 && (
-                    <div className="photos">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.photos[0]} alt={item.title} className="hero" />
-                    </div>
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.photos[0]}
+                      alt={item.title}
+                      className="aspect-[4/3] w-full object-cover"
+                    />
                   )}
-                  <div>
-                    <span className={`pill${item.status === "Sold" ? " sold" : ""}`}>{stageLabel(item)}</span>
-                    {item.isSample && <span className="pill sample">Sample</span>}
-                    {stale && <span className="pill stale">Stale — listed {listedDays} days</span>}
-                  </div>
-                  <h3>{item.title}</h3>
-                  <p className="price-line">Paid {aud(item.cost)} · Asking {aud(item.askingPrice)}</p>
-                  {item.description && <p className="desc">{item.description}</p>}
-                  <p className="meta">
-                    {[item.eraBrand, item.condition, item.category].filter(Boolean).join(" · ")}
-                  </p>
-                </article>
+                  <CardContent className="grid gap-2 px-4 pt-4 pb-4">
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant={item.status === "Sold" ? "default" : "secondary"}>
+                        {stageLabel(item)}
+                      </Badge>
+                      {item.isSample && <Badge variant="outline">Sample</Badge>}
+                      {stale && (
+                        <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-950">
+                          Stale — listed {listedDays} days
+                        </Badge>
+                      )}
+                    </div>
+                    <h3 className="font-semibold">{item.title}</h3>
+                    <p className="text-sm font-medium">
+                      Paid {aud(item.cost)} · Asking {aud(item.askingPrice)}
+                    </p>
+                    {item.description && (
+                      <p className="line-clamp-2 text-sm text-muted-foreground">{item.description}</p>
+                    )}
+                    <p className="text-sm text-muted-foreground">
+                      {[item.eraBrand, item.condition, item.category].filter(Boolean).join(" · ")}
+                    </p>
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
         </section>
       )}
 
-      <footer>
+      <footer className="mt-10 text-[13px] leading-relaxed text-muted-foreground">
         <p>
-          Nice Find inventory · Goal: sell $50,000 of stock (target pace {aud(WEEKLY_PACE)} a week).
-          This app does <strong>not</strong> auto-post to Facebook Marketplace, Depop or Instagram — copy the generated
-          description or caption into each platform and tick the status off here. eBay drafts are only created when you tap
-          “Send to eBay (draft)”, and nothing goes live on eBay until you tap “Publish on eBay”.
-          {" "}<a href="/api/logout">Lock app</a>
+          Nice Find inventory · Goal: sell $50,000 of stock (target pace {aud(WEEKLY_PACE)} a week). This
+          app does <strong className="text-foreground">not</strong> auto-post to Facebook Marketplace,
+          Depop or Instagram — copy the generated description or caption into each platform and tick the
+          status off here. eBay drafts are only created when you tap “Send to eBay (draft)”, and nothing
+          goes live on eBay until you tap “Publish on eBay”.{" "}
+          <a href="/api/logout" className="font-medium text-primary underline-offset-4 hover:underline">
+            Lock app
+          </a>
         </p>
       </footer>
+
+      <AlertDialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirm?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{confirm?.description}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const action = confirm?.action;
+                setConfirm(null);
+                action?.();
+              }}
+            >
+              {confirm?.actionLabel ?? "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   );
 }

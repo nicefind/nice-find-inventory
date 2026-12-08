@@ -239,6 +239,11 @@ totals outside the app.
 
 ## Tech
 
-Next.js (App Router) + TypeScript + React, plain CSS, and
-`@supabase/supabase-js`. No Tailwind, no other back-end. The only
-dependencies are `next`, `react`, `react-dom` and `@supabase/supabase-js`.
+Next.js (App Router) + TypeScript + React, styled with Tailwind CSS v4 and
+[shadcn/ui](https://ui.shadcn.com/) components (Card, Button, Badge, Input,
+Tabs, Dialog, Select, Accordion, Progress, Skeleton, sonner toasts and more),
+plus `next-themes` for the dark/light mode switch in the header (system
+preference by default, choice persisted). The brand colour is red `#e4020b`,
+set as the shadcn primary in `app/globals.css`. Data lives in Supabase via
+`@supabase/supabase-js`; eBay listing drafts go through the official eBay Sell
+APIs in `app/api/ebay/*`. No other back-end.
