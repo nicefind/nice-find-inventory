@@ -1,16 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { cn } from "@/lib/utils";
 
-const NAV = [
-  { href: "/shop", label: "Home" },
-  { href: "/shop/about", label: "About" },
-];
-
+/** Shop header: the logo is the home link — no separate Home nav item,
+ *  and no About page. */
 export function ShopHeader() {
-  const pathname = usePathname();
   return (
     <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
@@ -28,22 +22,7 @@ export function ShopHeader() {
             </span>
           </span>
         </Link>
-        <nav className="ml-auto hidden items-center gap-1 sm:flex" aria-label="Shop">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={pathname === item.href ? "page" : undefined}
-              className={cn(
-                "rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-muted",
-                pathname === item.href ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-2 sm:ml-0">
+        <div className="ml-auto flex items-center gap-2">
           <Link
             href="/login"
             className="hidden rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block"
@@ -52,26 +31,6 @@ export function ShopHeader() {
           </Link>
         </div>
       </div>
-      <nav
-        className="flex items-center gap-1 overflow-x-auto border-t px-4 py-1.5 sm:hidden"
-        aria-label="Shop (mobile)"
-      >
-        {NAV.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={pathname === item.href ? "page" : undefined}
-            className={cn(
-              "shrink-0 rounded-full px-3 py-1.5 text-sm font-medium",
-              pathname === item.href
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
     </header>
   );
 }

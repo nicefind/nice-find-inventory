@@ -40,18 +40,12 @@ export function ShopFooter() {
                 80s / 90s toys
               </Link>
             </li>
-            <li>
-              <Link href="/shop/about" className="hover:text-foreground hover:underline">
-                How buying works
-              </Link>
-            </li>
           </ul>
         </div>
         <div>
           <h3 className="text-sm font-semibold">Good to know</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
             <li>Every item is one of one — when it sells, it&apos;s gone.</li>
-            <li>Pickup in Adelaide, or postage on request.</li>
             <li>
               Sales happen on eBay, Facebook Marketplace or Depop. Nice Find
               never takes payment on this site.
