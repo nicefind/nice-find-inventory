@@ -13,7 +13,8 @@ The landing screen is the **dashboard**: progress toward the **$50,000** goal
 next-up queues — needs photo, ready to list, stale (30+ days). Every metric
 and queue is a button that jumps to the matching filtered stock list, and
 stale / recently-sold items are listed as tables you can tap to open the item.
-Other tabs: Stock, Photos, Social.
+Other tabs: Stock, Photos, Social — and **Shoot**, the end-to-end shoot-to-list flow (see
+[Shoot Flow](#shoot-flow)).
 
 > **Important:** this app does **NOT** auto-post to Facebook Marketplace,
 > Depop or Instagram. Copy the generated description into each platform
@@ -143,6 +144,54 @@ make one the first/hero photo), and the item detail photo now shows the
 whole image instead of cropping it. New category: **Watches & Jewellery**.
 Saving an item with a $0 asking price now asks first, and the goal line
 reads "target pace $962 / week".
+
+## Shoot Flow
+
+The **Shoot** tab is the end-to-end shoot-to-list workflow — the Photo
+Library is just where photos live now. Seven stages, one screen each,
+resumable at any point:
+
+0. **Setup** — name the batch (e.g. "Tubs — Dec 2026"), shoot date, default
+   pickup/postage. 1. **Upload** — bulk photos into the batch (and the
+   library). Tip: shooting a bundle? Photograph the whole bundle together
+   first, then each item consecutively — or add a one-line shoot note
+   ("photos 12–18 are one bundle"). 2. **Group** — one group = one item.
+   Split / merge / move photos; mark a photo as the **bundle shot**
+   (anchor) and a group as a **bundle lot** (one price, one listing).
+   Low-confidence groups are flagged **Needs your call** and are never
+   silently assumed. 3. **Identify** — AI-suggested title/category/era with
+   confidence + top-3 alternatives; human correction wins. Photo cleanup is
+   a light + white-balance pass (1:1, 1600px) with before/after — not
+   background removal; originals are always kept. 4. **Price** — sold comps
+   table, suggested price + lowest-accept, fee-aware net per platform
+   (uses the Pricing Workbench maths in `lib/pricing.ts`). 5. **Review** —
+   grouping is checked FIRST, then one master description generates all
+   four platform versions (eBay / Marketplace / Depop / Vinted) in one go.
+   A readiness checklist gates approval; approving creates the item in
+   Stock ("To list"). 6. **Publish / Export** — per-item × per-platform
+   matrix. eBay is draft-then-publish (existing flow); Marketplace, Depop
+   and Vinted get an export pack (cleaned photos in order + copy-paste
+   text) because they have no listing API for individual sellers. No
+   browser-bot auto-posting.
+
+**Low touch + clear handover (the point of the flow):** your touch points
+are shoot → upload → **Hand over to Nice Agent** → approve/correct in the
+review queue → post. Before handover the app shows in plain language what
+you still need to do (photos uploaded, grouping confirmed). After handover
+the batch shows **Queued → In progress → Ready for your review → Done**,
+each item shows its own status ("Nice Agent is identifying", "Waiting for
+your review", "Needs your call"), and an activity timeline records what
+was handed over, what Nice Agent did, and what is waiting on you.
+
+**How Nice Agent works a batch:** you copy the batch summary from the app
+and paste it to Nice Agent in chat. Nice Agent returns a JSON block you
+paste into "Import AI drafts" — suggestions land with an AI badge and
+confidence, and anything you edited by hand is never overwritten. There is
+no live model call from the app itself.
+
+Shoot batches/items are stored in localStorage for now (same pattern as
+demo-mode items); `supabase/schema.sql` also carries `shoot_batches` /
+`shoot_items` tables for a future move to Supabase.
 
 ## eBay listing
 

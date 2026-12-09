@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { aud } from "@/lib/types";
 
-export type SidebarTab = "dashboard" | "stock" | "photos" | "social";
+export type SidebarTab = "dashboard" | "stock" | "photos" | "social" | "shoot";
 
 export type QueueChip = "needs-photo" | "to-list" | "stale";
 
@@ -41,6 +41,7 @@ interface AppSidebarProps {
 
 const NAV: { id: SidebarTab; label: string; icon: typeof LayoutDashboard; badge?: (p: AppSidebarProps) => number | null }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "shoot", label: "Shoot", icon: Camera },
   { id: "stock", label: "Stock", icon: Package },
   {
     id: "photos",

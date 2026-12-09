@@ -121,6 +121,83 @@ alter table public.items
   add column if not exists ebay_offer_id text not null default '',
   add column if not exists ebay_draft_status text not null default '';
 
+-- Shoot Flow (Dec 2026): batches and shoot items. The app currently
+-- persists these in localStorage (zero migration needed); these tables
+-- are the future home for them, shaped to match lib/shoot.ts. Safe to
+-- run twice. AI suggestions live in the `ai` jsonb column with
+-- provenance (source + confidence + alternatives) separate from the
+-- human-edited fields; human edits always win.
+create table if not exists public.shoot_batches (
+  id text primary key,
+  name text not null default '',
+  shoot_date date,
+  default_pickup text not null default 'Mile End',
+  default_postage numeric not null default 0,
+  photo_ids text[] not null default '{}',
+  stage text not null default 'setup',
+  status text not null default 'draft',
+  handed_over_at timestamptz,
+  groups_confirmed boolean not null default false,
+  batch_note text not null default '',
+  log jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.shoot_items (
+  id text primary key,
+  batch_id text not null,
+  photo_ids text[] not null default '{}',
+  stage text not null default 'identify',
+  work_status text not null default 'not-started',
+  group_confidence text not null default 'medium',
+  group_unsure boolean not null default false,
+  is_bundle boolean not null default false,
+  anchor_photo_id text not null default '',
+  group_note text not null default '',
+  ai jsonb not null default '{}'::jsonb,
+  title text not null default '',
+  category text not null default '',
+  era_brand text not null default '',
+  condition text not null default '',
+  completeness text not null default '',
+  flaws text not null default '',
+  cost numeric not null default 0,
+  weight_grams integer not null default 0,
+  needs_photos text not null default '',
+  photo_state jsonb not null default '{}'::jsonb,
+  cleaned_urls jsonb not null default '{}'::jsonb,
+  photo_preset text not null default 'white',
+  price numeric not null default 0,
+  lowest_accept numeric not null default 0,
+  strategy text not null default 'market',
+  fee_model_id text not null default 'ebay-free',
+  comps jsonb not null default '[]'::jsonb,
+  master_description text not null default '',
+  copy jsonb not null default '{}'::jsonb,
+  copy_edited jsonb not null default '{}'::jsonb,
+  platforms jsonb not null default '{}'::jsonb,
+  linked_item_id text not null default '',
+  approved boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.shoot_batches enable row level security;
+alter table public.shoot_items enable row level security;
+
+drop policy if exists "Allow all for anon" on public.shoot_batches;
+create policy "Allow all for anon" on public.shoot_batches for all to anon using (true) with check (true);
+drop policy if exists "Allow all for anon" on public.shoot_items;
+create policy "Allow all for anon" on public.shoot_items for all to anon using (true) with check (true);
+
+grant select, insert, update, delete on public.shoot_batches to anon;
+grant select, insert, update, delete on public.shoot_batches to authenticated;
+grant all on public.shoot_batches to service_role;
+grant select, insert, update, delete on public.shoot_items to anon;
+grant select, insert, update, delete on public.shoot_items to authenticated;
+grant all on public.shoot_items to service_role;
+
 -- Public read + anon upload/delete for the item-photos bucket.
 drop policy if exists "Public read item-photos" on storage.objects;
 create policy "Public read item-photos"

@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { AppSidebar, type QueueChip, type SidebarTab } from "@/components/app-sidebar";
 import { MobileNav } from "@/components/mobile-nav";
 import { SiteHeader } from "@/components/site-header";
+import { ShootFlow } from "@/components/shoot/shoot-flow";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -352,7 +353,7 @@ export default function Home() {
   const [chip, setChip] = useState<Chip>("all");
   const [catFilter, setCatFilter] = useState("All");
   const [sort, setSort] = useState("newest");
-  const [tab, setTab] = useState<"stock" | "photos" | "social" | "dashboard">("dashboard");
+  const [tab, setTab] = useState<"stock" | "photos" | "social" | "dashboard" | "shoot">("dashboard");
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
   const [libraryMissing, setLibraryMissing] = useState(false);
   const [posts, setPosts] = useState<SocialPost[]>([]);
@@ -848,6 +849,11 @@ export default function Home() {
     });
   }
 
+  /** Prepend photos to the library (used by the Shoot Flow's batch upload). */
+  function addLibraryPhotos(photos: LibraryPhoto[]) {
+    setLibrary((prev) => [...photos, ...prev]);
+  }
+
   /** Bulk-upload photos into the general library (not attached to any item yet). */
   async function handleLibraryFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -1109,6 +1115,9 @@ export default function Home() {
       setTab("social");
       setSelectedId(null);
       setPostDraft(null);
+    } else if (v === "shoot") {
+      setTab("shoot");
+      setSelectedId(null);
     } else if (v === "dashboard") {
       setTab("dashboard");
       setSelectedId(null);
@@ -1129,7 +1138,9 @@ export default function Home() {
         ? "Stock"
         : tab === "photos"
           ? "Photo library"
-          : "Social — Instagram posts";
+          : tab === "shoot"
+            ? "Shoot flow"
+            : "Social — Instagram posts";
   const viewDescription = selected
     ? [selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")
     : tab === "dashboard"
@@ -1138,7 +1149,9 @@ export default function Home() {
         ? `${items.length} items · ${dashboard.listedCount} listed`
         : tab === "photos"
           ? `${library.length} photos · ${unusedLibraryCount} unused`
-          : `${sortedPosts.length} posts · ${readyPostsCount} ready`;
+          : tab === "shoot"
+            ? "Shoot a batch, hand it over, approve, post"
+            : `${sortedPosts.length} posts · ${readyPostsCount} ready`;
 
   return (
     <SidebarProvider
@@ -2697,6 +2710,16 @@ export default function Home() {
             })}
           </div>
         </section>
+      ) : tab === "shoot" ? (
+        <ShootFlow
+          items={items}
+          library={library}
+          onLibraryChange={addLibraryPhotos}
+          saveItem={saveItem}
+          patchItem={patchItem}
+          onSendEbayDraft={sendEbayDraft}
+          onPublishEbay={publishEbay}
+        />
       ) : (
         <section className="mt-6">
           <div className="relative">

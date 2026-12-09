@@ -52,6 +52,20 @@ export function depopDescription(item: Item): string {
   return parts.join("\n");
 }
 
+/** Vinted: condition first, short and factual — Vinted buyers filter on condition and brand. */
+export function vintedDescription(item: Item): string {
+  const parts: string[] = [];
+  parts.push(item.title);
+  parts.push("");
+  if (item.condition) parts.push(`Condition: ${item.condition}`);
+  if (item.description) parts.push(item.description);
+  if (item.completeness) parts.push(`Includes: ${item.completeness}`);
+  if (item.eraBrand) parts.push(item.eraBrand);
+  parts.push("");
+  parts.push("From Nice Find — vintage collectables, Adelaide. Packed carefully, posted promptly.");
+  return parts.join("\n");
+}
+
 /** eBay: detailed, specs and condition first — eBay buyers search on detail. */
 export function ebayDescription(item: Item): string {
   const parts: string[] = [...baseLines(item), ""];
