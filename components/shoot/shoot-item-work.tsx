@@ -57,6 +57,7 @@ import { CATEGORIES, aud, emptyItem, newItemId, type Item, type LibraryPhoto } f
 import { FEE_PRESETS, compStats } from "@/lib/pricing";
 import {
   ITEM_WORK_LABEL,
+  MARKETPLACE_PICKUP,
   applyAiDraft,
   copyText,
   generateAllCopy,
@@ -242,7 +243,9 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         completeness: item.completeness,
         cost: item.cost,
         askingPrice: item.price,
-        pickupLocation: batch.defaultPickup,
+        // Pickup is Marketplace-only and always the same — it lives on the
+        // Stock item so the Marketplace listing can use it, nowhere else.
+        pickupLocation: MARKETPLACE_PICKUP,
         status: "To list",
         priceNotes: item.lowestAccept > 0 ? `Lowest accept ${aud(item.lowestAccept)}.` : "",
         photos: item.photoIds.map((pid) => item.cleanedUrls[pid] ?? photoById.get(pid)?.url ?? "").filter(Boolean),
@@ -711,7 +714,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    const copy = generateAllCopy(selected, batch.defaultPickup);
+                    const copy = generateAllCopy(selected, MARKETPLACE_PICKUP);
                     onUpdate(selected.id, { copy });
                     toast.success("All four platform versions generated");
                   }}

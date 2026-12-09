@@ -200,11 +200,15 @@ export const ITEM_WORK_LABEL: Record<ItemWorkStatus, string> = {
  *  Mitch's check, and block approval until he makes the call. */
 export type GroupConfidence = "high" | "medium" | "low";
 
+/** Pickup is Marketplace-only and always the same — it is never a batch
+ *  setup field. It is applied at the Publish stage, to the Marketplace
+ *  listing only (see generateAllCopy / approveItem). */
+export const MARKETPLACE_PICKUP = "Mile End or Adelaide City";
+
 export interface ShootBatch {
   id: string;
   name: string;
   shootDate: string;
-  defaultPickup: string;
   defaultPostage: number;
   /** Library photo ids uploaded into this batch (before grouping). */
   photoIds: string[];
@@ -345,7 +349,6 @@ export function emptyShootBatch(): ShootBatch {
     id: newShootId("batch"),
     name: "",
     shootDate: today,
-    defaultPickup: "Mile End",
     defaultPostage: 0,
     photoIds: [],
     stage: "setup",

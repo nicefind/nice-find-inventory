@@ -123,16 +123,35 @@ export function ShootFlow(props: ShootFlowProps) {
 
   const setStageFor = useCallback(
     (next: ShootStageId) => {
+      // Identify / Price / Review / Publish are Nice Agent's work after
+      // handover, then Mitch's review — never Mitch's job before handover.
+      // Before handover he only ever needs Setup, Upload and Group.
+      if (
+        activeBatch &&
+        activeBatch.status === "draft" &&
+        (next === "identify" || next === "price" || next === "review" || next === "publish")
+      ) {
+        toast.info("Hand over first — identifying, pricing and writing listings are Nice Agent's job after that.");
+        return;
+      }
       setStage(next);
       if (activeBatchId) updateBatch(activeBatchId, { stage: next });
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [activeBatchId, updateBatch],
+    [activeBatch, activeBatchId, updateBatch],
   );
 
   function openBatch(batch: ShootBatch) {
     setActiveBatchId(batch.id);
-    setStage(batch.stage || "upload");
+    // A draft batch must never reopen inside Identify/Price/Review — those
+    // stages are post-handover only. Land back in Group instead.
+    const saved = batch.stage || "upload";
+    const landed =
+      batch.status === "draft" &&
+      (saved === "identify" || saved === "price" || saved === "review" || saved === "publish")
+        ? "group"
+        : saved;
+    setStage(landed);
     setSelectedItemId(null);
   }
 
@@ -450,24 +469,14 @@ export function ShootFlow(props: ShootFlowProps) {
                   placeholder={`Tubs — ${setupDraft.shootDate}`}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="batch-date">Shoot date</Label>
-                  <Input
-                    id="batch-date"
-                    type="date"
-                    value={setupDraft.shootDate}
-                    onChange={(e) => setSetupDraft({ ...setupDraft, shootDate: e.target.value })}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="batch-pickup">Default pickup</Label>
-                  <Input
-                    id="batch-pickup"
-                    value={setupDraft.defaultPickup}
-                    onChange={(e) => setSetupDraft({ ...setupDraft, defaultPickup: e.target.value })}
-                  />
-                </div>
+              <div className="grid gap-2">
+                <Label htmlFor="batch-date">Shoot date</Label>
+                <Input
+                  id="batch-date"
+                  type="date"
+                  value={setupDraft.shootDate}
+                  onChange={(e) => setSetupDraft({ ...setupDraft, shootDate: e.target.value })}
+                />
               </div>
               <p className="text-sm text-muted-foreground">
                 Platforms for this batch: eBay, Facebook Marketplace, Depop and Vinted. You choose per item
@@ -898,17 +907,24 @@ export function ShootFlow(props: ShootFlowProps) {
               </Card>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => setStageFor("upload")}>
               <ChevronLeft /> Back to upload
             </Button>
-            <Button variant="outline" disabled={batchItems.length === 0 || activeBatch.groupsConfirmed} onClick={confirmGroups}>
-              <Check /> Confirm groups look right
-            </Button>
-            <Button disabled={batchItems.length === 0} onClick={() => setStageFor("identify")}>
-              {batchItems.length} item{batchItems.length === 1 ? "" : "s"} look right — continue to identify
-              <ArrowRight />
-            </Button>
+            {!activeBatch.groupsConfirmed ? (
+              <Button disabled={batchItems.length === 0} onClick={confirmGroups}>
+                <Check /> Confirm groups look right
+              </Button>
+            ) : (
+              <Button disabled={!canHandOver(activeBatch, batchItems)} onClick={() => setShowHandover(true)}>
+                <Handshake /> Hand over to Nice Agent
+              </Button>
+            )}
+            <span className="text-xs text-muted-foreground">
+              {activeBatch.groupsConfirmed
+                ? "Identifying, pricing and writing listings are Nice Agent's job after handover."
+                : "Confirm the groups, then hand over — you don't fill in item details."}
+            </span>
           </div>
         </div>
       ) : null}
