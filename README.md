@@ -183,15 +183,50 @@ each item shows its own status ("Nice Agent is identifying", "Waiting for
 your review", "Needs your call"), and an activity timeline records what
 was handed over, what Nice Agent did, and what is waiting on you.
 
-**How Nice Agent works a batch:** you copy the batch summary from the app
-and paste it to Nice Agent in chat. Nice Agent returns a JSON block you
-paste into "Import AI drafts" — suggestions land with an AI badge and
-confidence, and anything you edited by hand is never overwritten. There is
-no live model call from the app itself.
+**How Nice Agent works a batch:** hand the batch over in the app and tell
+Nice Agent in chat — no copy/paste needed. Handing over writes
+`status = "queued"` to Supabase, and Nice Agent reads the batch straight
+from there. The "Copy batch for Muse" button on the waiting screen is
+still there as a fallback, and Nice Agent returns a JSON block you paste
+into "Import AI drafts" — suggestions land with an AI badge and
+confidence, and anything you edited by hand is never overwritten. There
+is no live model call from the app itself, and no auto-notification,
+cron or webhook: pickup happens when you say "batch is in" in chat, or
+when Nice Agent checks Supabase on request.
 
-Shoot batches/items are stored in localStorage for now (same pattern as
-demo-mode items); `supabase/schema.sql` also carries `shoot_batches` /
-`shoot_items` tables for a future move to Supabase.
+**Where a handed-over batch lives (for Nice Agent):** Supabase project
+`imfevpschesjclannqzp`, tables `shoot_batches` and `shoot_items`
+(`supabase/schema.sql`). The queue is every row with
+`status = 'queued'`:
+
+```sql
+select id, name, shoot_date, photo_ids, log, handed_over_at
+from shoot_batches where status = 'queued' order by handed_over_at;
+select * from shoot_items where batch_id = '<batch id>' order by created_at;
+```
+
+Via the REST API: `GET /rest/v1/shoot_batches?select=*&status=eq.queued`
+and `GET /rest/v1/shoot_items?select=*&batch_id=eq.<batch id>`. Each
+item's photos are the `library_photos` rows whose `id` is in the item's
+`photo_ids` (in order, hero first); the public URL is
+`https://imfevpschesjclannqzp.supabase.co/storage/v1/object/public/item-photos/<path>`,
+with `path` like `shoot/<batchId>/<file>.jpg`. The batch's activity
+timeline is the batch row's `log` array, and `groups_confirmed`,
+`group_confidence` / `group_unsure`, the `ai` object (suggestion +
+confidence + alternatives + `humanEdited`) and `copy_edited` say what
+still needs a human call. Writing back is the same two tables
+(`status = 'in-progress'` / `'ready'`, per-item `ai`, `price`, `comps`,
+`master_description`) — the app picks the changes up on reload, and
+"Import AI drafts" remains the in-app path for drafts.
+
+Shoot batches/items are stored in Supabase (`shoot_batches` /
+`shoot_items`) whenever Supabase is configured; localStorage is only
+the fallback when it is not (same pattern as demo-mode items). Batches
+created on a device before this move are uploaded once, keyed by id,
+the first time that device loads the Shoot tab with Supabase available,
+and the local keys are then cleared — so a batch handed over on a phone
+appears in Supabase as soon as the app is next opened on that phone
+after this ships.
 
 ## eBay listing
 

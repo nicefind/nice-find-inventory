@@ -121,17 +121,18 @@ alter table public.items
   add column if not exists ebay_offer_id text not null default '',
   add column if not exists ebay_draft_status text not null default '';
 
--- Shoot Flow (Dec 2026): batches and shoot items. The app currently
--- persists these in localStorage (zero migration needed); these tables
--- are the future home for them, shaped to match lib/shoot.ts. Safe to
--- run twice. AI suggestions live in the `ai` jsonb column with
--- provenance (source + confidence + alternatives) separate from the
--- human-edited fields; human edits always win.
+-- Shoot Flow (Dec 2026): batches and shoot items. The app persists these
+-- in Supabase (shoot_batches / shoot_items) whenever Supabase is
+-- configured; localStorage is only the fallback when it is not, plus a
+-- one-time migration source (see lib/shoot.ts). Safe to run twice.
+-- AI suggestions live in the `ai` jsonb column with provenance (source +
+-- confidence + alternatives) separate from the human-edited fields;
+-- human edits always win. Pickup is NOT a batch field — it is fixed
+-- ("Mile End or Adelaide City") and Marketplace-only (see lib/shoot.ts).
 create table if not exists public.shoot_batches (
   id text primary key,
   name text not null default '',
   shoot_date date,
-  default_pickup text not null default 'Mile End',
   default_postage numeric not null default 0,
   photo_ids text[] not null default '{}',
   stage text not null default 'setup',
@@ -146,7 +147,7 @@ create table if not exists public.shoot_batches (
 
 create table if not exists public.shoot_items (
   id text primary key,
-  batch_id text not null,
+  batch_id text not null references public.shoot_batches (id) on delete cascade,
   photo_ids text[] not null default '{}',
   stage text not null default 'identify',
   work_status text not null default 'not-started',
@@ -182,6 +183,8 @@ create table if not exists public.shoot_items (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create index if not exists shoot_items_batch_id_idx on public.shoot_items (batch_id);
 
 alter table public.shoot_batches enable row level security;
 alter table public.shoot_items enable row level security;

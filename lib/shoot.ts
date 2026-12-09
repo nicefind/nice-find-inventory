@@ -8,10 +8,14 @@
  * always win: editing a field clears its AI badge and never gets
  * overwritten by a later AI run without a warning.
  *
- * Shoot batches/items live in localStorage for now (same pattern as the
- * app's demo-mode items) so the flow works with zero schema change.
- * `supabase/schema.sql` also carries shoot_batches / shoot_items tables
- * for a future move to Supabase — the shape below matches them.
+ * Shoot batches/items live in Supabase (shoot_batches / shoot_items)
+ * whenever Supabase is configured — see the persistence section below.
+ * localStorage is only the fallback when Supabase is not configured (same
+ * pattern as the app's demo-mode items), plus a one-time migration source:
+ * on first load with Supabase available, any batches/items still in
+ * localStorage are uploaded once (keyed by id, newer wins) and the keys
+ * are cleared. Handing a batch over writes status "queued" to Supabase,
+ * which is how Nice Agent picks it up (see README, "Shoot Flow").
  * When a shoot item is approved it is created as a real inventory Item
  * (status "To list") via saveItem, so dashboard goal tracking and the
  * existing Stock/Photos/Social tabs see it.
@@ -19,6 +23,7 @@
 
 import type { Category, Item, PlatformName } from "./types";
 import { aud, emptyItem, emptyPlatforms } from "./types";
+import { getSupabase } from "./supabase";
 import { compStats, lowestAccept, platformNets, suggestedList, FEE_PRESETS, type SoldComp, type PriceStrategy } from "./pricing";
 import { depopDescription, ebayDescription, marketplaceDescription, vintedDescription } from "./platformCopy";
 
@@ -362,7 +367,20 @@ export function emptyShootBatch(): ShootBatch {
   };
 }
 
-/* ---------------- persistence (localStorage, demo-mode pattern) ---------------- */
+/* ---------------- persistence ----------------
+ * Primary store is Supabase (shoot_batches / shoot_items) whenever it is
+ * configured. localStorage is only the fallback when Supabase is not
+ * configured (same pattern as the app's demo-mode items) — and a
+ * one-time migration source, never the primary store.
+ *
+ * Shape: Supabase rows use snake_case; the app uses camelCase (same as
+ * lib items in app/page.tsx). The mappers below are the whole contract —
+ * every model field round-trips, including the activity log, bundling
+ * flags, AI drafts with provenance, human-edited flags, and
+ * readiness/approval state. */
+
+/** localStorage fallback keys (also the migration source). */
+export const SHOOT_MIGRATED_KEY = "nice-find-shoot-migrated-v1";
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -382,6 +400,15 @@ function writeJson(key: string, value: unknown) {
   }
 }
 
+function clearLocalShootStorage() {
+  try {
+    window.localStorage.removeItem(SHOOT_BATCHES_KEY);
+    window.localStorage.removeItem(SHOOT_ITEMS_KEY);
+  } catch {
+    // Private mode — nothing to clear.
+  }
+}
+
 export function loadBatches(): ShootBatch[] {
   return readJson<ShootBatch[]>(SHOOT_BATCHES_KEY, []);
 }
@@ -396,6 +423,329 @@ export function saveBatches(batches: ShootBatch[]) {
 
 export function saveShootItems(items: ShootItem[]) {
   writeJson(SHOOT_ITEMS_KEY, items);
+}
+
+/* ----- row mappers (snake_case Supabase <-> camelCase app) ----- */
+
+function asArray<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : [];
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.map((x) => String(x)) : [];
+}
+
+function validOr<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+}
+
+export function toBatchRow(batch: ShootBatch): Record<string, unknown> {
+  return {
+    id: batch.id,
+    name: batch.name,
+    shoot_date: batch.shootDate || null,
+    default_postage: batch.defaultPostage,
+    photo_ids: batch.photoIds,
+    stage: batch.stage,
+    status: batch.status,
+    handed_over_at: batch.handedOverAt || null,
+    groups_confirmed: batch.groupsConfirmed,
+    batch_note: batch.batchNote,
+    log: batch.log,
+    created_at: batch.createdAt,
+    updated_at: batch.updatedAt,
+  };
+}
+
+export function fromBatchRow(row: Record<string, unknown>): ShootBatch {
+  const log = asArray<ShootActivity>(row.log).filter(
+    (e): e is ShootActivity =>
+      typeof e === "object" && e !== null && typeof (e as ShootActivity).id === "string",
+  );
+  return {
+    id: String(row.id ?? ""),
+    name: String(row.name ?? ""),
+    shootDate: row.shoot_date ? String(row.shoot_date).slice(0, 10) : "",
+    defaultPostage: Number(row.default_postage ?? 0),
+    photoIds: asStringArray(row.photo_ids),
+    stage: validOr(row.stage, SHOOT_STAGES.map((s) => s.id), "setup"),
+    status: validOr(
+      row.status,
+      ["draft", "queued", "in-progress", "ready", "done"] as const,
+      "draft",
+    ),
+    handedOverAt: row.handed_over_at ? String(row.handed_over_at) : "",
+    groupsConfirmed: Boolean(row.groups_confirmed ?? false),
+    batchNote: String(row.batch_note ?? ""),
+    log,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+export function toShootItemRow(item: ShootItem): Record<string, unknown> {
+  return {
+    id: item.id,
+    batch_id: item.batchId,
+    photo_ids: item.photoIds,
+    stage: item.stage,
+    work_status: item.workStatus,
+    group_confidence: item.groupConfidence,
+    group_unsure: item.groupUnsure,
+    is_bundle: item.isBundle,
+    anchor_photo_id: item.anchorPhotoId,
+    group_note: item.groupNote,
+    ai: item.ai,
+    title: item.title,
+    category: item.category,
+    era_brand: item.eraBrand,
+    condition: item.condition,
+    completeness: item.completeness,
+    flaws: item.flaws,
+    cost: item.cost,
+    weight_grams: item.weightGrams,
+    needs_photos: item.needsPhotos,
+    photo_state: item.photoState,
+    cleaned_urls: item.cleanedUrls,
+    photo_preset: item.photoPreset,
+    price: item.price,
+    lowest_accept: item.lowestAccept,
+    strategy: item.strategy,
+    fee_model_id: item.feeModelId,
+    comps: item.comps,
+    master_description: item.masterDescription,
+    copy: item.copy,
+    copy_edited: item.copyEdited,
+    platforms: item.platforms,
+    linked_item_id: item.linkedItemId,
+    approved: item.approved,
+    created_at: item.createdAt,
+    updated_at: item.updatedAt,
+  };
+}
+
+export function fromShootItemRow(row: Record<string, unknown>): ShootItem {
+  const aiRaw = asRecord(row.ai);
+  const ai: AiSuggestion = {
+    ...emptyAiSuggestion(),
+    ...(aiRaw as Partial<AiSuggestion>),
+    alternatives: asArray<AiAlternative>(aiRaw.alternatives),
+    humanEdited: asStringArray(aiRaw.humanEdited),
+    confidence: typeof aiRaw.confidence === "number" ? aiRaw.confidence : null,
+    source: aiRaw.source === "ai" || aiRaw.source === "human" ? aiRaw.source : null,
+  };
+  const copyRaw = asRecord(row.copy);
+  const copyEditedRaw = asRecord(row.copy_edited);
+  const platformsRaw = asRecord(row.platforms);
+  const platforms = {
+    eBay: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.eBay) as Partial<PlatformCell>) },
+    Marketplace: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Marketplace) as Partial<PlatformCell>) },
+    Depop: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Depop) as Partial<PlatformCell>) },
+    Vinted: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Vinted) as Partial<PlatformCell>) },
+  } as ShootItem["platforms"];
+  return {
+    id: String(row.id ?? ""),
+    batchId: String(row.batch_id ?? ""),
+    photoIds: asStringArray(row.photo_ids),
+    stage: validOr(row.stage, SHOOT_STAGES.map((s) => s.id), "identify"),
+    ai,
+    title: String(row.title ?? ""),
+    category: (String(row.category ?? "") as Category | "") || "",
+    eraBrand: String(row.era_brand ?? ""),
+    condition: String(row.condition ?? ""),
+    completeness: String(row.completeness ?? ""),
+    flaws: String(row.flaws ?? ""),
+    cost: Number(row.cost ?? 0),
+    weightGrams: Number(row.weight_grams ?? 0),
+    needsPhotos: String(row.needs_photos ?? ""),
+    photoState: asRecord(row.photo_state) as Record<string, "original" | "cleaned">,
+    cleanedUrls: asRecord(row.cleaned_urls) as Record<string, string>,
+    photoPreset: validOr(row.photo_preset, ["white", "near-white", "original"] as const, "white"),
+    price: Number(row.price ?? 0),
+    lowestAccept: Number(row.lowest_accept ?? 0),
+    strategy: (String(row.strategy ?? "market") as ShootItem["strategy"]) || "market",
+    feeModelId: String(row.fee_model_id ?? "ebay-free"),
+    comps: asArray<ShootComp>(row.comps),
+    masterDescription: String(row.master_description ?? ""),
+    copy: {
+      eBay: String(copyRaw.eBay ?? ""),
+      Marketplace: String(copyRaw.Marketplace ?? ""),
+      Depop: String(copyRaw.Depop ?? ""),
+      Vinted: String(copyRaw.Vinted ?? ""),
+    },
+    copyEdited: {
+      eBay: Boolean(copyEditedRaw.eBay ?? false),
+      Marketplace: Boolean(copyEditedRaw.Marketplace ?? false),
+      Depop: Boolean(copyEditedRaw.Depop ?? false),
+      Vinted: Boolean(copyEditedRaw.Vinted ?? false),
+    },
+    platforms,
+    linkedItemId: String(row.linked_item_id ?? ""),
+    approved: Boolean(row.approved ?? false),
+    workStatus: validOr(
+      row.work_status,
+      ["not-started", "queued", "identifying", "cleaning", "pricing", "writing", "waiting-price", "waiting-review", "needs-call", "ready-to-post", "done"] as const,
+      "not-started",
+    ),
+    groupConfidence: validOr(row.group_confidence, ["high", "medium", "low"] as const, "medium"),
+    groupUnsure: Boolean(row.group_unsure ?? false),
+    isBundle: Boolean(row.is_bundle ?? false),
+    anchorPhotoId: String(row.anchor_photo_id ?? ""),
+    groupNote: String(row.group_note ?? ""),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+/* ----- Supabase load / sync / migrate ----- */
+
+/** Load all batches from Supabase. Returns null when Supabase is not
+ *  configured, the tables do not exist yet, or the read fails — the
+ *  caller then falls back to localStorage for this session. */
+export async function loadBatchesFromSupabase(): Promise<ShootBatch[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("shoot_batches")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) return null;
+    return (data || []).map((r) => fromBatchRow(r as Record<string, unknown>));
+  } catch {
+    return null;
+  }
+}
+
+/** Load all shoot items from Supabase. Null on the same failures as above. */
+export async function loadShootItemsFromSupabase(): Promise<ShootItem[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("shoot_items")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (error) return null;
+    return (data || []).map((r) => fromShootItemRow(r as Record<string, unknown>));
+  } catch {
+    return null;
+  }
+}
+
+/** Write the whole shoot state to Supabase: upsert every batch and item,
+ *  then delete any rows that no longer exist in state (covers
+ *  deleteBatch / deleteShootItem / merge / move-photo removals, which all
+ *  flow through state). Returns false on any failure — the caller keeps a
+ *  localStorage backup so nothing is lost. Batches go first and stale
+ *  items are deleted before stale batches (shoot_items.batch_id
+ *  references shoot_batches). */
+export async function syncShootToSupabase(batches: ShootBatch[], items: ShootItem[]): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  try {
+    if (batches.length > 0) {
+      const { error } = await supabase
+        .from("shoot_batches")
+        .upsert(batches.map(toBatchRow), { onConflict: "id" });
+      if (error) return false;
+    }
+    if (items.length > 0) {
+      const { error } = await supabase
+        .from("shoot_items")
+        .upsert(items.map(toShootItemRow), { onConflict: "id" });
+      if (error) return false;
+    }
+    const { data: existingItems, error: itemsErr } = await supabase.from("shoot_items").select("id");
+    if (itemsErr) return false;
+    const keepItemIds = new Set(items.map((i) => i.id));
+    const staleItemIds = (existingItems ?? [])
+      .map((r) => String((r as Record<string, unknown>).id))
+      .filter((id) => !keepItemIds.has(id));
+    if (staleItemIds.length > 0) {
+      const { error } = await supabase.from("shoot_items").delete().in("id", staleItemIds);
+      if (error) return false;
+    }
+    const { data: existingBatches, error: batchesErr } = await supabase.from("shoot_batches").select("id");
+    if (batchesErr) return false;
+    const keepBatchIds = new Set(batches.map((b) => b.id));
+    const staleBatchIds = (existingBatches ?? [])
+      .map((r) => String((r as Record<string, unknown>).id))
+      .filter((id) => !keepBatchIds.has(id));
+    if (staleBatchIds.length > 0) {
+      const { error } = await supabase.from("shoot_batches").delete().in("id", staleBatchIds);
+      if (error) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface ShootMigrationResult {
+  /** Local batches uploaded (absent remotely, or newer than the remote copy). */
+  batches: ShootBatch[];
+  /** Local items uploaded. */
+  items: ShootItem[];
+  /** Local items whose batch is missing entirely — left in localStorage,
+   *  never silently dropped. Should not happen (deleting a batch deletes
+   *  its items); if it does, they stay on the device until fixed. */
+  orphanItems: ShootItem[];
+}
+
+/** One-time migration: upload any batches/items still in localStorage
+ *  into Supabase, keyed by id. A local row wins only when it is absent
+ *  remotely or newer (updatedAt) than the remote copy — so re-running
+ *  the migration never overwrites newer Supabase work, and running it
+ *  twice never duplicates anything. On success the localStorage keys
+ *  are cleared (unless orphan items remain); on failure they are left
+ *  alone so the next load retries. */
+export async function migrateLocalShootToSupabase(
+  localBatches: ShootBatch[],
+  localItems: ShootItem[],
+  remoteBatches: ShootBatch[],
+  remoteItems: ShootItem[],
+): Promise<ShootMigrationResult> {
+  const empty: ShootMigrationResult = { batches: [], items: [], orphanItems: [] };
+  if (localBatches.length === 0 && localItems.length === 0) return empty;
+  const remoteBatchById = new Map(remoteBatches.map((b) => [b.id, b]));
+  const remoteItemById = new Map(remoteItems.map((i) => [i.id, i]));
+  const newer = (localUpdatedAt: string, remoteUpdatedAt: string) =>
+    Date.parse(localUpdatedAt || "") > Date.parse(remoteUpdatedAt || "");
+  const batchesToUpload = localBatches.filter((b) => {
+    const remote = remoteBatchById.get(b.id);
+    return !remote || newer(b.updatedAt, remote.updatedAt);
+  });
+  // An item may only be uploaded when its batch exists (remotely or in
+  // this migration) — shoot_items.batch_id references shoot_batches.
+  const knownBatchIds = new Set([
+    ...remoteBatches.map((b) => b.id),
+    ...batchesToUpload.map((b) => b.id),
+  ]);
+  const itemsToUpload = localItems.filter((i) => {
+    const remote = remoteItemById.get(i.id);
+    return (!remote || newer(i.updatedAt, remote.updatedAt)) && knownBatchIds.has(i.batchId);
+  });
+  const orphanItems = localItems.filter(
+    (i) => !knownBatchIds.has(i.batchId) && !remoteItemById.has(i.id),
+  );
+  const mergedBatches = [...remoteBatches.filter((b) => !batchesToUpload.some((u) => u.id === b.id)), ...batchesToUpload];
+  const mergedItems = [...remoteItems.filter((i) => !itemsToUpload.some((u) => u.id === i.id)), ...itemsToUpload];
+  const ok = await syncShootToSupabase(mergedBatches, mergedItems);
+  if (!ok) return empty;
+  if (orphanItems.length === 0) {
+    clearLocalShootStorage();
+    try {
+      window.localStorage.setItem(SHOOT_MIGRATED_KEY, new Date().toISOString());
+    } catch {
+      // Marker is best-effort; the cleared keys are what prevent a re-run.
+    }
+  }
+  return { batches: batchesToUpload, items: itemsToUpload, orphanItems };
 }
 
 /* ---------------- readiness gate ---------------- */

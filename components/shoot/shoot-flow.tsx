@@ -59,12 +59,16 @@ import {
   emptyShootItem,
   handoverChecklist,
   loadBatches,
+  loadBatchesFromSupabase,
   loadShootItems,
+  loadShootItemsFromSupabase,
+  migrateLocalShootToSupabase,
   newActivity,
   newShootId,
   parseAiDrafts,
   saveBatches,
   saveShootItems,
+  syncShootToSupabase,
   SHOOT_STAGES,
   stageIndex,
   type ShootBatch,
@@ -88,8 +92,16 @@ const STAGE_IDS = SHOOT_STAGES.map((s) => s.id) as ShootStageId[];
 
 export function ShootFlow(props: ShootFlowProps) {
   const { items, library, onLibraryChange, saveItem, patchItem, onSendEbayDraft, onPublishEbay } = props;
-  const [batches, setBatches] = useState<ShootBatch[]>(() => loadBatches());
-  const [shootItems, setShootItems] = useState<ShootItem[]>(() => loadShootItems());
+  // Shoot state lives in Supabase whenever it is configured (see
+  // lib/shoot.ts) and starts empty until the first load lands — never
+  // seeded from localStorage, or an empty state could overwrite the
+  // Supabase rows before the load finishes.
+  const [batches, setBatches] = useState<ShootBatch[]>([]);
+  const [shootItems, setShootItems] = useState<ShootItem[]>([]);
+  const [shootLoaded, setShootLoaded] = useState(false);
+  const [shootStore, setShootStore] = useState<"supabase" | "local">("local");
+  const didLoadShoot = useRef(false);
+  const shootSyncFailed = useRef(false);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [stage, setStage] = useState<ShootStageId>("setup");
   const [showSetup, setShowSetup] = useState(false);
@@ -104,8 +116,114 @@ export function ShootFlow(props: ShootFlowProps) {
   const [importError, setImportError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => saveBatches(batches), [batches]);
-  useEffect(() => saveShootItems(shootItems), [shootItems]);
+  // Load shoot state once. Supabase first; on first load with Supabase
+  // available, any batches/items still in this device's localStorage are
+  // uploaded once (keyed by id, newer wins) and the keys cleared.
+  // When Supabase is not configured — or the shoot tables do not exist
+  // yet — localStorage is the store for this session and nothing is lost.
+  useEffect(() => {
+    if (didLoadShoot.current) return;
+    didLoadShoot.current = true;
+    async function loadShoot() {
+      if (!isSupabaseConfigured) {
+        setBatches(loadBatches());
+        setShootItems(loadShootItems());
+        setShootStore("local");
+        setShootLoaded(true);
+        return;
+      }
+      const [remoteBatches, remoteItems] = await Promise.all([
+        loadBatchesFromSupabase(),
+        loadShootItemsFromSupabase(),
+      ]);
+      if (remoteBatches === null || remoteItems === null) {
+        // Tables not created yet (re-run supabase/schema.sql) or the
+        // read failed: stay on this device's saved batches for now.
+        toast.error("Shoot tables not found in Supabase — re-run supabase/schema.sql, then reload. Using this device's saved batches for now.");
+        setBatches(loadBatches());
+        setShootItems(loadShootItems());
+        setShootStore("local");
+        setShootLoaded(true);
+        return;
+      }
+      const localBatches = loadBatches();
+      const localItems = loadShootItems();
+      const migrated = await migrateLocalShootToSupabase(
+        localBatches,
+        localItems,
+        remoteBatches,
+        remoteItems,
+      );
+      const mergedBatches = [
+        ...remoteBatches.filter((b) => !migrated.batches.some((u) => u.id === b.id)),
+        ...migrated.batches,
+      ];
+      const mergedItems = [
+        ...remoteItems.filter((i) => !migrated.items.some((u) => u.id === i.id)),
+        ...migrated.items,
+      ];
+      setBatches(mergedBatches);
+      setShootItems(mergedItems);
+      setShootStore("supabase");
+      setShootLoaded(true);
+      if (migrated.batches.length > 0 || migrated.items.length > 0) {
+        toast.success(
+          `Moved ${migrated.batches.length} batch${migrated.batches.length === 1 ? "" : "es"} and ${migrated.items.length} item${migrated.items.length === 1 ? "" : "s"} from this device into Supabase`,
+        );
+      }
+      if (migrated.orphanItems.length > 0) {
+        toast.error(
+          `${migrated.orphanItems.length} item${migrated.orphanItems.length === 1 ? "" : "s"} could not be moved (their batch is missing) — they stay saved on this device`,
+        );
+      }
+    }
+    void loadShoot();
+  }, []);
+
+  // Persist shoot state. Supabase when configured (debounced full sync),
+  // localStorage otherwise. Gated on shootLoaded so the empty initial
+  // state never overwrites anything. A failed Supabase sync also writes
+  // a localStorage backup, so the next load can recover it.
+  useEffect(() => {
+    if (!shootLoaded) return;
+    if (shootStore === "local") {
+      saveBatches(batches);
+      saveShootItems(shootItems);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void syncShootToSupabase(batches, shootItems).then((ok) => {
+        if (!ok) {
+          saveBatches(batches);
+          saveShootItems(shootItems);
+          if (!shootSyncFailed.current) {
+            shootSyncFailed.current = true;
+            toast.error("Could not save shoot changes to Supabase — kept a copy on this device, will retry on reload.");
+          }
+        } else {
+          shootSyncFailed.current = false;
+        }
+      });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [batches, shootItems, shootLoaded, shootStore]);
+
+  /** Write the given state to Supabase immediately (handover / take-back):
+   *  the debounced sync above must not be the thing standing between
+   *  "Hand over" and the batch being queued in Supabase. */
+  const persistShootNow = useCallback(
+    (nextBatches: ShootBatch[], nextItems: ShootItem[]) => {
+      if (!shootLoaded || shootStore !== "supabase") return;
+      void syncShootToSupabase(nextBatches, nextItems).then((ok) => {
+        if (!ok) {
+          saveBatches(nextBatches);
+          saveShootItems(nextItems);
+          toast.error("Handover saved on this device, but Supabase did not confirm it — check the connection and hand over again.");
+        }
+      });
+    },
+    [shootLoaded, shootStore],
+  );
 
   const activeBatch = batches.find((b) => b.id === activeBatchId) || null;
   const batchItems = useMemo(
@@ -182,19 +300,24 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   /** The one explicit handover action. After this, the batch is in Nice
-   *  Agent's queue — Mitch does nothing until it is ready for review. */
+   *  Agent's queue — Mitch does nothing until it is ready for review.
+   *  Status "queued" is written to Supabase immediately (not just on the
+   *  debounced sync), so Nice Agent can pick it up straight away. */
   function handOver() {
     if (!activeBatch) return;
     const count = batchItems.length;
-    updateBatch(activeBatch.id, {
-      status: "queued",
-      handedOverAt: new Date().toISOString(),
-      stage: "identify",
-    });
-    logToBatch(activeBatch.id, `You handed over ${count} item${count === 1 ? "" : "s"} — Nice Agent will identify, clean photos, price and write listings`, "you");
-    setShootItems((prev) =>
-      prev.map((i) => (i.batchId === activeBatch.id ? { ...i, workStatus: "queued" as const } : i)),
+    const nextBatches = batches.map((b) =>
+      b.id === activeBatch.id
+        ? { ...b, status: "queued" as const, handedOverAt: new Date().toISOString(), stage: "identify" as const, updatedAt: new Date().toISOString() }
+        : b,
     );
+    const nextItems = shootItems.map((i) =>
+      i.batchId === activeBatch.id ? { ...i, workStatus: "queued" as const, updatedAt: new Date().toISOString() } : i,
+    );
+    setBatches(nextBatches);
+    setShootItems(nextItems);
+    persistShootNow(nextBatches, nextItems);
+    logToBatch(activeBatch.id, `You handed over ${count} item${count === 1 ? "" : "s"} — Nice Agent will identify, clean photos, price and write listings`, "you");
     setShowHandover(false);
     setStage("identify");
     toast.success("Handed over — Nice Agent has the batch. Nothing for you to do until it's ready for review.");
@@ -202,10 +325,17 @@ export function ShootFlow(props: ShootFlowProps) {
 
   /** Take the batch back while it is with Nice Agent. Status change only:
    *  nothing is deleted, the bundling confirmation and items stay as they
-   *  are, and it can be handed over again exactly as before. */
+   *  are, and it can be handed over again exactly as before. Written to
+   *  Supabase immediately, like the handover. */
   function takeBack() {
     if (!activeBatch) return;
-    updateBatch(activeBatch.id, { status: "draft", stage: "group" });
+    const nextBatches = batches.map((b) =>
+      b.id === activeBatch.id
+        ? { ...b, status: "draft" as const, stage: "group" as const, updatedAt: new Date().toISOString() }
+        : b,
+    );
+    setBatches(nextBatches);
+    persistShootNow(nextBatches, shootItems);
     setStage("group");
     logToBatch(activeBatch.id, "You took the batch back", "you");
     toast.success("Batch is yours again — edit it, then hand it over when ready.");
@@ -459,6 +589,18 @@ export function ShootFlow(props: ShootFlowProps) {
   /* ---------- render ---------- */
 
   if (!activeBatch) {
+    if (!shootLoaded) {
+      return (
+        <section className="mt-6">
+          <h2 className="text-xl font-semibold tracking-tight">Shoot flow</h2>
+          <Card className="mt-6 border-dashed">
+            <CardContent className="py-10 text-center">
+              <p className="text-sm text-muted-foreground">Loading shoot batches…</p>
+            </CardContent>
+          </Card>
+        </section>
+      );
+    }
     return (
       <section className="mt-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
