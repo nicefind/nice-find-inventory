@@ -8,6 +8,7 @@ import {
   Camera,
   Check,
   ChevronLeft,
+  ClipboardCopy,
   Flag,
   Handshake,
   Keyboard,
@@ -18,6 +19,8 @@ import {
   Scissors,
   Trash2,
   TriangleAlert,
+  Undo2,
+  Wand2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Stepper } from "@/components/ui/stepper";
 import { getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "@/lib/supabase";
 import { resizeImageFile } from "@/lib/images";
@@ -47,8 +51,10 @@ import { newLibraryId, type Item, type LibraryPhoto } from "@/lib/types";
 import {
   BATCH_STATUS_LABEL,
   BATCH_STATUS_STEPS,
+  applyAiDraft,
   batchProgress,
   canHandOver,
+  copyText,
   emptyShootBatch,
   emptyShootItem,
   handoverChecklist,
@@ -56,6 +62,7 @@ import {
   loadShootItems,
   newActivity,
   newShootId,
+  parseAiDrafts,
   saveBatches,
   saveShootItems,
   SHOOT_STAGES,
@@ -92,6 +99,9 @@ export function ShootFlow(props: ShootFlowProps) {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showHandover, setShowHandover] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => saveBatches(batches), [batches]);
@@ -117,6 +127,12 @@ export function ShootFlow(props: ShootFlowProps) {
 
   const setStageFor = useCallback(
     (next: ShootStageId) => {
+      // While the batch is with Nice Agent there is nowhere to go — the
+      // waiting screen is the whole view until it is ready for review.
+      if (activeBatch && (activeBatch.status === "queued" || activeBatch.status === "in-progress")) {
+        toast.info("Nice Agent has this batch — take it back to make changes.");
+        return;
+      }
       // Identify / Price / Review / Publish are Nice Agent's work after
       // handover, then Mitch's review — never Mitch's job before handover.
       // Before handover he only ever needs Setup, Upload and Bundle.
@@ -182,6 +198,65 @@ export function ShootFlow(props: ShootFlowProps) {
     setShowHandover(false);
     setStage("identify");
     toast.success("Handed over — Nice Agent has the batch. Nothing for you to do until it's ready for review.");
+  }
+
+  /** Take the batch back while it is with Nice Agent. Status change only:
+   *  nothing is deleted, the bundling confirmation and items stay as they
+   *  are, and it can be handed over again exactly as before. */
+  function takeBack() {
+    if (!activeBatch) return;
+    updateBatch(activeBatch.id, { status: "draft", stage: "group" });
+    setStage("group");
+    logToBatch(activeBatch.id, "You took the batch back", "you");
+    toast.success("Batch is yours again — edit it, then hand it over when ready.");
+  }
+
+  /* ---------- The Muse loop, from the waiting screen ----------
+   *  Importing Nice Agent's drafts is the only way a queued batch becomes
+   *  "ready", so these two actions live on the waiting screen — with no
+   *  item fields, comps or listing text visible. */
+  function copySummaryForMuse() {
+    if (!activeBatch) return;
+    const lines = [
+      `Nice Find shoot batch: ${activeBatch.name} (${activeBatch.shootDate})`,
+      `Items: ${batchItems.length}. For each item, identify it from the photos, then return one JSON object per item with: shootItemId, title, category, eraBrand, condition, confidence (0-100), unsureAbout, alternatives [{label, note, confidence}], masterDescription, price, lowestAccept, comps [{label, price, source, condition, dateSold}].`,
+      ``,
+      ...batchItems.flatMap((it, i) => [
+        `Item ${i + 1} — shootItemId: ${it.id}`,
+        ...it.photoIds.map((pid, pi) => `  Photo ${pi + 1}: ${photoById.get(pid)?.url ?? "(missing)"}`),
+      ]),
+    ];
+    void copyText(lines.join("\n")).then((ok) => {
+      if (ok) toast.success("Batch summary copied — paste it to Nice Agent in chat");
+      else toast.error("Could not copy — select the text manually");
+    });
+  }
+
+  function importDrafts() {
+    if (!activeBatch) return;
+    const { drafts, error } = parseAiDrafts(importText);
+    if (error) {
+      setImportError(error);
+      return;
+    }
+    let applied = 0;
+    const nextItems = batchItems.map((it) => {
+      const d = drafts.find((x) => x.shootItemId === it.id);
+      if (!d) return it;
+      applied += 1;
+      return applyAiDraft(it, d);
+    });
+    nextItems.forEach((it) => updateShootItem(it.id, it));
+    setImportError("");
+    setShowImport(false);
+    setImportText("");
+    logToBatch(activeBatch.id, `Nice Agent's drafts imported for ${applied} item${applied === 1 ? "" : "s"} — ready for your review`, "nice-agent");
+    toast.success(`${applied} AI draft${applied === 1 ? "" : "s"} imported`);
+    if (applied > 0 && nextItems.every((it) => it.ai.source === "ai" && it.title.trim())) {
+      updateBatch(activeBatch.id, { status: "ready", stage: "review" });
+      setStage("review");
+      logToBatch(activeBatch.id, "All items drafted — batch is ready for your review", "nice-agent");
+    }
   }
 
   /** Confirm the bundling is right — the handover gate and the first
@@ -487,6 +562,10 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   const stageIdx = stageIndex(stage);
+  // With Nice Agent (queued / in-progress): Mitch's job is done. No stage
+  // stepper, no Identify / Price / Review / Publish detail — just the
+  // waiting screen below.
+  const withNiceAgent = activeBatch.status === "queued" || activeBatch.status === "in-progress";
   const stageCounts: (number | null)[] = [
     null,
     activeBatch.photoIds.length,
@@ -594,6 +673,36 @@ export function ShootFlow(props: ShootFlowProps) {
         </Card>
       )}
 
+      {withNiceAgent ? (
+        <Card className="mt-4">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              {activeBatch.status === "in-progress" ? "Nice Agent is working on it" : "With Nice Agent"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <p className="text-sm text-muted-foreground">
+              Identifying, cleaning photos, pricing and writing listings.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {batchItems.length} item{batchItems.length === 1 ? "" : "s"} · {activeBatch.photoIds.length}{" "}
+              photo{activeBatch.photoIds.length === 1 ? "" : "s"}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setShowImport(true)}>
+                <Wand2 /> Import AI drafts
+              </Button>
+              <Button variant="outline" onClick={copySummaryForMuse}>
+                <ClipboardCopy /> Copy batch for Muse
+              </Button>
+              <Button variant="outline" onClick={takeBack}>
+                <Undo2 /> Take it back
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
       <div className="mt-4">
         <Stepper
           steps={SHOOT_STAGES.map((s, i) => ({ ...s, count: stageCounts[i] }))}
@@ -900,6 +1009,8 @@ export function ShootFlow(props: ShootFlowProps) {
           onBatchUpdate={(patch) => updateBatch(activeBatch.id, patch)}
         />
       )}
+        </>
+      )}
 
       <Dialog open={showHandover} onOpenChange={setShowHandover}>
         <DialogContent>
@@ -917,6 +1028,25 @@ export function ShootFlow(props: ShootFlowProps) {
             <Button onClick={handOver}>
               <Handshake /> Hand over
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showImport} onOpenChange={setShowImport}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Import AI drafts from Nice Agent</DialogTitle>
+          </DialogHeader>
+          <Textarea
+            rows={10}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            className="font-mono text-xs"
+          />
+          {importError && <p className="text-sm text-destructive">{importError}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowImport(false)}>Cancel</Button>
+            <Button onClick={importDrafts}>Import drafts</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
