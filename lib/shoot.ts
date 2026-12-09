@@ -26,13 +26,13 @@ export const SHOOT_BATCHES_KEY = "nice-find-shoot-batches-v1";
 export const SHOOT_ITEMS_KEY = "nice-find-shoot-items-v1";
 
 export const SHOOT_STAGES = [
-  { id: "setup", label: "Setup", hint: "Name the batch, set defaults" },
-  { id: "upload", label: "Upload", hint: "Bulk photos into the batch" },
-  { id: "group", label: "Group", hint: "One group = one item" },
-  { id: "identify", label: "Identify", hint: "Title, category, clean photos" },
-  { id: "price", label: "Price", hint: "Sold comps, suggested price" },
-  { id: "review", label: "Review", hint: "Listings + readiness gate" },
-  { id: "publish", label: "Publish", hint: "Platform matrix + export" },
+  { id: "setup", label: "Setup" },
+  { id: "upload", label: "Upload" },
+  { id: "group", label: "Bundle" },
+  { id: "identify", label: "Identify" },
+  { id: "price", label: "Price" },
+  { id: "review", label: "Review" },
+  { id: "publish", label: "Publish" },
 ] as const;
 
 export type ShootStageId = (typeof SHOOT_STAGES)[number]["id"];
@@ -190,7 +190,7 @@ export const ITEM_WORK_LABEL: Record<ItemWorkStatus, string> = {
   writing: "Nice Agent is writing listings",
   "waiting-price": "Waiting for your price approval",
   "waiting-review": "Waiting for your review",
-  "needs-call": "Needs your call — grouping unclear",
+  "needs-call": "Needs your call — bundling unclear",
   "ready-to-post": "Ready to post",
   done: "Done",
 };
@@ -259,15 +259,15 @@ export function handoverChecklist(batch: ShootBatch, items: ShootItem[]): Handov
     {
       id: "grouped",
       label: ungrouped > 0
-        ? `${ungrouped} photo${ungrouped === 1 ? "" : "s"} still ungrouped`
-        : "Every photo grouped into an item",
+        ? `${ungrouped} photo${ungrouped === 1 ? "" : "s"} still unbundled`
+        : "Every photo bundled into an item",
       done: ungrouped === 0 && items.length > 0,
     },
     {
       id: "confirmed",
       label: batch.groupsConfirmed
-        ? "Grouping confirmed — looks right"
-        : "Confirm the groups look right",
+        ? "Bundling confirmed — looks right"
+        : "Confirm the bundles look right",
       done: batch.groupsConfirmed,
     },
   ];
@@ -425,14 +425,14 @@ export function readiness(item: ShootItem): ChecklistItem[] {
   return [
     {
       id: "grouping",
-      label: "Grouping confirmed",
+      label: "Bundling confirmed",
       done: !needsGroupingCall(item),
-      hint: "Check the photos are one item (or one bundle) — split, merge or mark the anchor shot",
+      hint: "Split, merge or mark the bundle shot",
     },
     { id: "photos", label: "At least 1 photo", done: item.photoIds.length >= 1, hint: "Hero photo first" },
     { id: "title", label: "Title", done: item.title.trim().length > 0, hint: "Brand + model + year" },
     { id: "category", label: "Category", done: item.category !== "", hint: "Pick one" },
-    { id: "condition", label: "Condition", done: item.condition.trim().length > 0, hint: "Be honest — flaws in the description" },
+    { id: "condition", label: "Condition", done: item.condition.trim().length > 0, hint: "Flaws in the description" },
     { id: "price", label: "Price over $0", done: item.price > 0, hint: "From sold comps, or your call" },
     { id: "description", label: "Description written", done: item.masterDescription.trim().length > 20, hint: "A sentence or two is enough" },
   ];

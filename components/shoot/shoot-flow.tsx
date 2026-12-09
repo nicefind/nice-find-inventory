@@ -10,9 +10,9 @@ import {
   ChevronLeft,
   Flag,
   Handshake,
-  Images,
   Keyboard,
   Merge,
+  Move,
   Package,
   Plus,
   Scissors,
@@ -26,7 +26,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -42,7 +41,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Stepper } from "@/components/ui/stepper";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "@/lib/supabase";
 import { resizeImageFile } from "@/lib/images";
 import { newLibraryId, type Item, type LibraryPhoto } from "@/lib/types";
@@ -94,10 +92,6 @@ export function ShootFlow(props: ShootFlowProps) {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showHandover, setShowHandover] = useState(false);
-  /** Opt-in bundle mode for the next upload: all photos in that upload
-   *  become ONE bundle lot (one price, one listing) instead of one item
-   *  per photo. Explicit flag — it overrides the auto-grouping guess. */
-  const [uploadAsBundle, setUploadAsBundle] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => saveBatches(batches), [batches]);
@@ -125,13 +119,13 @@ export function ShootFlow(props: ShootFlowProps) {
     (next: ShootStageId) => {
       // Identify / Price / Review / Publish are Nice Agent's work after
       // handover, then Mitch's review — never Mitch's job before handover.
-      // Before handover he only ever needs Setup, Upload and Group.
+      // Before handover he only ever needs Setup, Upload and Bundle.
       if (
         activeBatch &&
         activeBatch.status === "draft" &&
         (next === "identify" || next === "price" || next === "review" || next === "publish")
       ) {
-        toast.info("Hand over first — identifying, pricing and writing listings are Nice Agent's job after that.");
+        toast.info("Hand over first.");
         return;
       }
       setStage(next);
@@ -144,7 +138,7 @@ export function ShootFlow(props: ShootFlowProps) {
   function openBatch(batch: ShootBatch) {
     setActiveBatchId(batch.id);
     // A draft batch must never reopen inside Identify/Price/Review — those
-    // stages are post-handover only. Land back in Group instead.
+    // stages are post-handover only. Land back in Bundle instead.
     const saved = batch.stage || "upload";
     const landed =
       batch.status === "draft" &&
@@ -190,8 +184,8 @@ export function ShootFlow(props: ShootFlowProps) {
     toast.success("Handed over — Nice Agent has the batch. Nothing for you to do until it's ready for review.");
   }
 
-  /** Confirm the grouping is right — the handover gate and the first
-   *  review step. Confident groups go to "high"; unsure ones stay flagged. */
+  /** Confirm the bundling is right — the handover gate and the first
+   *  review step. Confident bundles go to "high"; unsure ones stay flagged. */
   function confirmGroups() {
     if (!activeBatch) return;
     setShootItems((prev) =>
@@ -202,8 +196,8 @@ export function ShootFlow(props: ShootFlowProps) {
       ),
     );
     updateBatch(activeBatch.id, { groupsConfirmed: true });
-    logToBatch(activeBatch.id, "You confirmed the grouping looks right", "you");
-    toast.success("Grouping confirmed — ready to hand over");
+    logToBatch(activeBatch.id, "You confirmed the bundling looks right", "you");
+    toast.success("Bundling confirmed — ready to hand over");
   }
 
   /** Mark a photo as the anchor (bundle) shot: the whole bundle together,
@@ -216,7 +210,7 @@ export function ShootFlow(props: ShootFlowProps) {
       photos.unshift(photoId);
     }
     updateShootItem(item.id, { photoIds: photos, anchorPhotoId: photoId, isBundle: true });
-    toast.success("Marked as the bundle shot — it now leads the group");
+    toast.success("Marked as the bundle shot — it now leads the bundle");
   }
 
   function toggleUnsure(item: ShootItem) {
@@ -273,23 +267,11 @@ export function ShootFlow(props: ShootFlowProps) {
     if (added.length > 0) {
       onLibraryChange([...added, ...library]);
       updateBatch(activeBatch.id, { photoIds: [...activeBatch.photoIds, ...added.map((p) => p.id)] });
-      if (uploadAsBundle) {
-        // Explicit bundle flag overrides the auto-grouping guess: one lot,
-        // one price, one listing. First photo is the anchor (bundle) shot.
-        const bundle = emptyShootItem(activeBatch.id, added.map((p) => p.id));
-        bundle.isBundle = true;
-        bundle.anchorPhotoId = added[0].id;
-        bundle.groupConfidence = "high";
-        bundle.groupNote = "Bundle lot — marked at upload";
-        setShootItems((prev) => [...prev, bundle]);
-        logToBatch(activeBatch.id, `You marked ${added.length} photos as one bundle lot`, "you");
-        toast.success(`${added.length} photos uploaded as one bundle lot`);
-      } else {
-        // Auto-group: one photo = one item to start. Grouping is fixed next.
-        const newItems = added.map((p) => emptyShootItem(activeBatch.id, [p.id]));
-        setShootItems((prev) => [...prev, ...newItems]);
-        toast.success(`${added.length} photo${added.length === 1 ? "" : "s"} uploaded — ${added.length} draft item${added.length === 1 ? "" : "s"} created`);
-      }
+      // Upload always starts one photo = one item. Bundling happens in the
+      // next step only.
+      const newItems = added.map((p) => emptyShootItem(activeBatch.id, [p.id]));
+      setShootItems((prev) => [...prev, ...newItems]);
+      toast.success(`${added.length} photo${added.length === 1 ? "" : "s"} uploaded — ${added.length} draft item${added.length === 1 ? "" : "s"} created`);
     } else {
       toast.error("No photos uploaded — check your connection and try again");
     }
@@ -314,13 +296,39 @@ export function ShootFlow(props: ShootFlowProps) {
     toast.success("Split into two items");
   }
 
-  function mergeItem(item: ShootItem) {
-    const idx = batchItems.findIndex((i) => i.id === item.id);
-    const next = batchItems[idx + 1];
-    if (!next) return;
-    updateShootItem(item.id, { photoIds: [...item.photoIds, ...next.photoIds] });
-    setShootItems((prev) => prev.filter((i) => i.id !== next.id));
-    toast.success("Merged with the next item");
+  /** Merge this item into any other item in the batch — not just the one
+   *  directly below it. The other item's photos join this one, and the
+   *  other item is removed. */
+  function mergeItem(item: ShootItem, targetId: string) {
+    const target = batchItems.find((i) => i.id === targetId);
+    if (!target || target.id === item.id) return;
+    const targetNo = batchItems.findIndex((i) => i.id === target.id) + 1;
+    updateShootItem(item.id, { photoIds: [...item.photoIds, ...target.photoIds] });
+    setShootItems((prev) => prev.filter((i) => i.id !== target.id));
+    toast.success(`Merged with Item ${targetNo}`);
+  }
+
+  /** Move one photo from this item into any other item. If the photo was
+   *  the item's only photo, the empty item is removed. */
+  function movePhotoTo(item: ShootItem, photoId: string, targetId: string) {
+    const target = batchItems.find((i) => i.id === targetId);
+    if (!target || target.id === item.id || !item.photoIds.includes(photoId)) return;
+    const targetNo = batchItems.findIndex((i) => i.id === target.id) + 1;
+    setShootItems((prev) =>
+      prev
+        .map((i) => {
+          if (i.id === item.id)
+            return {
+              ...i,
+              photoIds: i.photoIds.filter((p) => p !== photoId),
+              anchorPhotoId: i.anchorPhotoId === photoId ? "" : i.anchorPhotoId,
+            };
+          if (i.id === targetId) return { ...i, photoIds: [...i.photoIds, photoId] };
+          return i;
+        })
+        .filter((i) => i.id !== item.id || i.photoIds.length > 0),
+    );
+    toast.success(`Photo moved to Item ${targetNo}`);
   }
 
   function movePhoto(item: ShootItem, photoId: string, dir: -1 | 1 | "first" | "unassign") {
@@ -381,10 +389,6 @@ export function ShootFlow(props: ShootFlowProps) {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold tracking-tight">Shoot flow</h2>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Shoot a batch, upload it once, then work it through — group, identify, price, review, publish.
-              Nothing goes live without you approving it. The Photo Library is just where the photos live.
-            </p>
           </div>
           <Button
             onClick={() => {
@@ -401,10 +405,6 @@ export function ShootFlow(props: ShootFlowProps) {
             <CardContent className="py-10 text-center">
               <Camera className="mx-auto size-8 text-muted-foreground" />
               <p className="mt-3 font-medium">No shoot batches yet</p>
-              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                Start a batch on shoot day — name it, upload the photos, and work the queue. One batch is about
-                50 items / 200 photos; start a second batch if you shoot more.
-              </p>
               <Button
                 className="mt-4"
                 onClick={() => {
@@ -454,10 +454,6 @@ export function ShootFlow(props: ShootFlowProps) {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>New shoot batch</DialogTitle>
-              <DialogDescription>
-                Thirty seconds, once per shoot day. Defaults carry into every item in the batch — change them
-                per item later.
-              </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-2">
               <div className="grid gap-2">
@@ -466,7 +462,6 @@ export function ShootFlow(props: ShootFlowProps) {
                   id="batch-name"
                   value={setupDraft.name}
                   onChange={(e) => setSetupDraft({ ...setupDraft, name: e.target.value })}
-                  placeholder={`Tubs — ${setupDraft.shootDate}`}
                 />
               </div>
               <div className="grid gap-2">
@@ -478,10 +473,6 @@ export function ShootFlow(props: ShootFlowProps) {
                   onChange={(e) => setSetupDraft({ ...setupDraft, shootDate: e.target.value })}
                 />
               </div>
-              <p className="text-sm text-muted-foreground">
-                Platforms for this batch: eBay, Facebook Marketplace, Depop and Vinted. You choose per item
-                which ones it goes to at the Publish stage.
-              </p>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowSetup(false)}>
@@ -531,10 +522,6 @@ export function ShootFlow(props: ShootFlowProps) {
         <Card className="mt-4 border-primary/40">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">What you still need to do</CardTitle>
-            <CardDescription>
-              Then one tap hands the batch to Nice Agent — identifying, cleaning photos, pricing and writing
-              listings are all mine after that.
-            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2">
             {handoverChecklist(activeBatch, batchItems).map((c) => (
@@ -551,11 +538,6 @@ export function ShootFlow(props: ShootFlowProps) {
               <Button disabled={!canHandOver(activeBatch, batchItems)} onClick={() => setShowHandover(true)}>
                 <Handshake /> Hand over to Nice Agent
               </Button>
-              {!canHandOver(activeBatch, batchItems) && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Finish the checklist above and this lights up.
-                </p>
-              )}
             </div>
           </CardContent>
         </Card>
@@ -591,7 +573,6 @@ export function ShootFlow(props: ShootFlowProps) {
         <Card className="mt-4">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">What has happened</CardTitle>
-            <CardDescription>So you never have to ask “where is this up to?”</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="grid gap-2">
@@ -627,48 +608,18 @@ export function ShootFlow(props: ShootFlowProps) {
         <Card className="mt-4">
           <CardHeader>
             <CardTitle className="text-base">Upload photos</CardTitle>
-            <CardDescription>
-              Bulk-upload the whole shoot — drag a folder or pick from your camera roll. Photos are resized to
-              1600px, saved to the Photo Library, and each one starts as its own draft item. Keep shooting in
-              the same spot and light for the whole batch.
-            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <Alert>
-              <Package className="size-4" />
-              <AlertTitle>Shooting a bundle? Shoot it together first</AlertTitle>
-              <AlertDescription>
-                Photograph the whole bundle together, then each item consecutively — or write a note below
-                (e.g. “photos 12–18 are one bundle”). Bundles and lookalike items are the easiest grouping
-                mistakes to make, and a note here stops them.
-              </AlertDescription>
-            </Alert>
             <div className="grid gap-2">
-              <Label htmlFor="batch-note">Shoot note (optional, one line)</Label>
+              <Label htmlFor="batch-note">Shoot note</Label>
               <Input
                 id="batch-note"
                 value={activeBatch.batchNote}
                 onChange={(e) => updateBatch(activeBatch.id, { batchNote: e.target.value })}
-                placeholder="e.g. Photos 12–18 are one bundle · the two red cars are different castings"
               />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="shoot-upload">Add photos to this batch</Label>
-              <label className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={uploadAsBundle}
-                  onChange={(e) => setUploadAsBundle(e.target.checked)}
-                  className="mt-0.5 size-4 accent-primary"
-                />
-                <span>
-                  <span className="font-medium">These photos are one bundle lot</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Opt-in, for this upload only. All photos become one lot — one price, one listing, first
-                    photo as the bundle shot. Leave it off and each photo starts as its own item.
-                  </span>
-                </span>
-              </label>
               <Input
                 ref={fileRef}
                 id="shoot-upload"
@@ -706,37 +657,24 @@ export function ShootFlow(props: ShootFlowProps) {
               })}
             </div>
             {activeBatch.photoIds.length === 0 && !uploading && (
-              <p className="text-sm text-muted-foreground">
-                No photos yet. Tip: photograph a blank page (or leave a pause) between items — it makes
-                grouping much easier.
-              </p>
+              <p className="text-sm text-muted-foreground">No photos yet.</p>
             )}
             <div className="flex flex-wrap gap-2">
               <Button disabled={activeBatch.photoIds.length === 0} onClick={() => setStageFor("group")}>
-                Continue to grouping <ArrowRight />
+                Continue to bundling <ArrowRight />
               </Button>
             </div>
           </CardContent>
         </Card>
       ) : null}
 
-      {/* ---------- Stage 2: Group ---------- */}
+      {/* ---------- Stage 2: Bundle ---------- */}
       {stage === "group" ? (
         <div className="mt-4 grid gap-4">
-          <Alert>
-            <Images className="size-4" />
-            <AlertTitle>Fix the groups before anything else</AlertTitle>
-            <AlertDescription>
-              One group = one item. A wrong group poisons the identity, title and price downstream, so this is
-              the highest-leverage correction in the whole flow. Split, merge, or move photos — then confirm
-              the count before identifying.
-            </AlertDescription>
-          </Alert>
           {unassignedIds.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">Unassigned photos ({unassignedIds.length})</CardTitle>
-                <CardDescription>Photos not in any item yet — assign them below, or bundle them into one lot.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3">
                 <div className="flex flex-wrap gap-2">
@@ -757,16 +695,14 @@ export function ShootFlow(props: ShootFlowProps) {
                     variant="outline"
                     onClick={() => {
                       const bundle = emptyShootItem(activeBatch.id, unassignedIds);
-                      bundle.isBundle = true;
                       bundle.anchorPhotoId = unassignedIds[0];
                       bundle.groupConfidence = "high";
-                      bundle.groupNote = "Bundle lot — made from unassigned photos";
                       setShootItems((prev) => [...prev, bundle]);
-                      logToBatch(activeBatch.id, `You bundled ${unassignedIds.length} unassigned photos into one lot`, "you");
-                      toast.success("Unassigned photos bundled into one lot");
+                      logToBatch(activeBatch.id, `You bundled ${unassignedIds.length} unassigned photos into one item`, "you");
+                      toast.success("Unassigned photos bundled into one item");
                     }}
                   >
-                    <Package /> Bundle all unassigned into one lot
+                    <Package /> Bundle all unassigned into one item
                   </Button>
                 </div>
               </CardContent>
@@ -776,25 +712,17 @@ export function ShootFlow(props: ShootFlowProps) {
             {batchItems.map((item, idx) => (
               <Card
                 key={item.id}
-                className={cn(
-                  item.isBundle && "border-primary/60 bg-primary/[0.03]",
-                  item.groupUnsure && "border-amber-500/60",
-                )}
+                className={cn(item.groupUnsure && "border-amber-500/60")}
               >
                 <CardContent className="grid gap-2 px-4 pt-4 pb-4">
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="text-sm font-semibold">Item {idx + 1}</span>
                     <span className="flex flex-wrap gap-1">
-                      {item.isBundle && (
-                        <Badge className="gap-1">
-                          <Package className="size-3" /> Bundle lot
-                        </Badge>
-                      )}
                       {item.groupUnsure ? (
                         <Badge variant="destructive">Needs your call</Badge>
                       ) : (
                         <Badge variant="outline">
-                          {item.groupConfidence === "high" ? "Grouping sure" : item.groupConfidence === "low" ? "Grouping unsure" : "Grouping to check"}
+                          {item.groupConfidence === "high" ? "Bundling sure" : item.groupConfidence === "low" ? "Bundling unsure" : "Bundling to check"}
                         </Badge>
                       )}
                       <Badge variant="secondary">
@@ -828,15 +756,29 @@ export function ShootFlow(props: ShootFlowProps) {
                           >
                             <Package className="size-3" />
                           </Button>
+                          {batchItems.length > 1 && (
+                            <Select onValueChange={(targetId) => movePhotoTo(item, pid, String(targetId))}>
+                              <SelectTrigger
+                                className="absolute right-0.5 bottom-0.5 size-5 p-0"
+                                aria-label="Move photo to another item"
+                              >
+                                <Move className="size-3" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {batchItems
+                                  .filter((i) => i.id !== item.id)
+                                  .map((other) => (
+                                    <SelectItem key={other.id} value={other.id}>
+                                      Item {batchItems.indexOf(other) + 1}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          )}
                         </span>
                       );
                     })}
                   </div>
-                  {item.isBundle && (
-                    <p className="text-xs text-muted-foreground">
-                      Bundle lot — one price, one listing, photos in order, bundle shot first.
-                    </p>
-                  )}
                   {item.groupNote && <p className="text-xs text-muted-foreground">{item.groupNote}</p>}
                   <div className="flex flex-wrap gap-1.5">
                     <Button size="sm" variant="outline" onClick={() => movePhoto(item, item.photoIds[0], "first")} disabled={item.photoIds.length < 2}>
@@ -860,30 +802,26 @@ export function ShootFlow(props: ShootFlowProps) {
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button size="sm" variant="outline" onClick={() => mergeItem(item)} disabled={idx >= batchItems.length - 1}>
-                      <Merge /> Merge next
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={item.isBundle ? "default" : "outline"}
-                      onClick={() => {
-                        const next = !item.isBundle;
-                        updateShootItem(item.id, {
-                          isBundle: next,
-                          anchorPhotoId: next ? (item.anchorPhotoId || item.photoIds[0] || "") : item.anchorPhotoId,
-                          groupConfidence: next ? "high" : item.groupConfidence,
-                        });
-                        toast.success(next ? "Marked as one bundle lot — one price, one listing" : "Bundle flag removed — back to a single item");
-                      }}
-                      title="Mark this group as one bundle lot (one price, one listing)"
-                    >
-                      <Package /> {item.isBundle ? "Bundle lot ✓" : "Make bundle"}
-                    </Button>
+                    <Select onValueChange={(targetId) => mergeItem(item, String(targetId))} disabled={batchItems.length < 2}>
+                      <SelectTrigger className="w-[150px]" aria-label="Merge with another item">
+                        <Merge className="size-4" />
+                        <SelectValue placeholder="Merge with…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {batchItems
+                          .filter((i) => i.id !== item.id)
+                          .map((other) => (
+                            <SelectItem key={other.id} value={other.id}>
+                              Item {batchItems.indexOf(other) + 1}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
                     <Button
                       size="sm"
                       variant={item.groupUnsure ? "destructive" : "outline"}
                       onClick={() => toggleUnsure(item)}
-                      title="Flag this group as unsure — it stays in “Needs your call” until you decide"
+                      title="Flag this bundle as unsure — it stays in “Needs your call” until you decide"
                     >
                       <Flag /> {item.groupUnsure ? "Needs your call" : "Not sure"}
                     </Button>
@@ -913,18 +851,13 @@ export function ShootFlow(props: ShootFlowProps) {
             </Button>
             {!activeBatch.groupsConfirmed ? (
               <Button disabled={batchItems.length === 0} onClick={confirmGroups}>
-                <Check /> Confirm groups look right
+                <Check /> Confirm bundles look right
               </Button>
             ) : (
               <Button disabled={!canHandOver(activeBatch, batchItems)} onClick={() => setShowHandover(true)}>
                 <Handshake /> Hand over to Nice Agent
               </Button>
             )}
-            <span className="text-xs text-muted-foreground">
-              {activeBatch.groupsConfirmed
-                ? "Identifying, pricing and writing listings are Nice Agent's job after handover."
-                : "Confirm the groups, then hand over — you don't fill in item details."}
-            </span>
           </div>
         </div>
       ) : null}
@@ -946,6 +879,7 @@ export function ShootFlow(props: ShootFlowProps) {
           onLog={(text, actor) => logToBatch(activeBatch.id, text, actor)}
           onSplit={splitItem}
           onMerge={mergeItem}
+          onMovePhoto={movePhotoTo}
         />
       )}
 
@@ -971,17 +905,10 @@ export function ShootFlow(props: ShootFlowProps) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Hand over to Nice Agent?</DialogTitle>
-            <DialogDescription>
-              Nice Agent will identify each item, clean the photos, price from sold comps and write the
-              listings for all four platforms. You do nothing until the batch is ready for your review — the
-              status and activity log will show what has been done.
-            </DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {batchItems.length} item{batchItems.length === 1 ? "" : "s"} in this batch
-            {batchItems.filter((i) => i.isBundle).length > 0 &&
-              `, including ${batchItems.filter((i) => i.isBundle).length} bundle lot${batchItems.filter((i) => i.isBundle).length === 1 ? "" : "s"}`}
-            . Nothing is published by handing over.
+            {batchItems.length} item{batchItems.length === 1 ? "" : "s"} in this batch. Nothing is published
+            by handing over.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowHandover(false)}>
@@ -998,7 +925,6 @@ export function ShootFlow(props: ShootFlowProps) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription>For working a long queue without touching the mouse.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 text-sm">
             <p><kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">J</kbd> / <kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">K</kbd> — next / previous item</p>

@@ -11,7 +11,7 @@ import {
   Flag,
   Info,
   Merge,
-  Package,
+  Move,
   Plus,
   RotateCw,
   Scissors,
@@ -23,11 +23,10 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -44,7 +43,6 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -88,9 +86,10 @@ interface ShootItemWorkProps {
   saveItem: (item: Item) => Promise<boolean>;
   onBatchUpdate: (patch: Partial<ShootBatch>) => void;
   onLog: (text: string, actor: "you" | "nice-agent" | "system") => void;
-  /** Split / merge live here too — grouping is the FIRST review step. */
+  /** Split / merge live here too — bundling is the FIRST review step. */
   onSplit: (item: ShootItem, atIndex: number) => void;
-  onMerge: (item: ShootItem) => void;
+  onMerge: (item: ShootItem, targetId: string) => void;
+  onMovePhoto: (item: ShootItem, photoId: string, targetId: string) => void;
 }
 
 const CONDITIONS = ["New", "Like new", "Very good", "Good", "Acceptable", "For parts"];
@@ -100,11 +99,11 @@ function confidenceBadge(conf: number | null) {
   if (conf === null) return <Badge variant="outline">No AI suggestion yet</Badge>;
   if (conf >= 75) return <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">High confidence {conf}%</Badge>;
   if (conf >= 50) return <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200">Medium confidence {conf}%</Badge>;
-  return <Badge variant="destructive">Low confidence {conf}% — check carefully</Badge>;
+  return <Badge variant="destructive">Low confidence {conf}%</Badge>;
 }
 
 export function ShootItemWork(props: ShootItemWorkProps) {
-  const { batch, items, photoById, stage, selectedId, onSelect, onUpdate, onStage, saveItem, onBatchUpdate, onLog, onSplit, onMerge } = props;
+  const { batch, items, photoById, stage, selectedId, onSelect, onUpdate, onStage, saveItem, onBatchUpdate, onLog, onSplit, onMerge, onMovePhoto } = props;
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState("");
@@ -267,9 +266,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
   if (items.length === 0) {
     return (
       <Card className="mt-4">
-        <CardContent className="py-10 text-center text-sm text-muted-foreground">
-          No items in this batch yet — upload photos first.
-        </CardContent>
+        <CardContent className="py-10 text-center text-sm text-muted-foreground">No items yet.</CardContent>
       </Card>
     );
   }
@@ -288,10 +285,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <AlertTitle>
             {batch.status === "queued" ? "Handed over — Nice Agent has this batch" : "Nice Agent is working on this batch"}
           </AlertTitle>
-          <AlertDescription>
-            You do not need to do anything until it is ready for your review. The activity log shows what has
-            been done so far. You can still look around below — nothing here publishes anything.
-          </AlertDescription>
         </Alert>
       )}
 
@@ -309,11 +302,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           </Button>
         </div>
         <Badge variant="secondary">{ITEM_WORK_LABEL[selected.workStatus]}</Badge>
-        {selected.isBundle && (
-          <Badge className="gap-1">
-            <Package className="size-3" /> Bundle lot
-          </Badge>
-        )}
         {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
         {stage === "review" && items.some((i) => needsGroupingCall(i)) && (
           <Button
@@ -343,10 +331,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Photos</CardTitle>
-              <CardDescription>
-                Hero first. Cleanup is a light + white-balance pass (1:1, 1600px) — not background removal.
-                The original is always kept; pale or reflective items still need your eye on the edges.
-              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -416,15 +400,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Identify</CardTitle>
-              <CardDescription>
-                AI suggestions are drafts with a confidence score — never facts. Correcting the identity is
-                one click, and it marks the price stale so it gets re-checked.
-              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
               {selected.ai.alternatives.length > 0 && (
                 <div className="grid gap-2">
-                  <Label>AI alternatives — pick the right one</Label>
+                  <Label>AI alternatives</Label>
                   {selected.ai.alternatives.map((alt, i) => (
                     <Button
                       key={i}
@@ -449,7 +429,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               )}
               <div className="grid gap-2">
                 <Label htmlFor="shoot-title">Title {selected.ai.humanEdited.includes("title") ? <Badge variant="outline">Yours</Badge> : selected.ai.source === "ai" ? <Badge variant="secondary">AI</Badge> : null}</Label>
-                <Input id="shoot-title" value={selected.title} onChange={(e) => editField(selected, "title", e.target.value)} placeholder="e.g. Hot Wheels '83 Chevy Silverado — Gulf, carded" />
+                <Input id="shoot-title" value={selected.title} onChange={(e) => editField(selected, "title", e.target.value)} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
@@ -481,28 +461,28 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="shoot-era">Era / brand</Label>
-                <Input id="shoot-era" value={selected.eraBrand} onChange={(e) => editField(selected, "eraBrand", e.target.value)} placeholder="e.g. 1985 Lanard Toys" />
+                <Input id="shoot-era" value={selected.eraBrand} onChange={(e) => editField(selected, "eraBrand", e.target.value)} />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="shoot-complete">Completeness / what's included</Label>
-                <Input id="shoot-complete" value={selected.completeness} onChange={(e) => editField(selected, "completeness", e.target.value)} placeholder="e.g. Loose, complete with accessory" />
+                <Input id="shoot-complete" value={selected.completeness} onChange={(e) => editField(selected, "completeness", e.target.value)} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="shoot-flaws">Flaws (be honest — they go in the description)</Label>
-                <Textarea id="shoot-flaws" value={selected.flaws} onChange={(e) => editField(selected, "flaws", e.target.value)} placeholder="e.g. Small paint chip on the roof, card creased at the top" rows={2} />
+                <Label htmlFor="shoot-flaws">Flaws</Label>
+                <Textarea id="shoot-flaws" value={selected.flaws} onChange={(e) => editField(selected, "flaws", e.target.value)} rows={2} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="shoot-cost">What you paid ($)</Label>
-                  <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} placeholder="0 if unknown" />
+                  <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="shoot-weight">Weight (grams, for postage)</Label>
-                  <Input id="shoot-weight" type="number" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} placeholder="e.g. 250" />
+                  <Input id="shoot-weight" type="number" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} />
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => onStage("group")}>Back to grouping</Button>
+                <Button variant="outline" onClick={() => onStage("group")}>Back to bundling</Button>
                 <Button onClick={() => onStage("price")}>Continue to price <ArrowRight /></Button>
               </div>
             </CardContent>
@@ -514,11 +494,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
       {stage === "price" && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Price from sold comps — never asking prices</CardTitle>
-            <CardDescription>
-              Paste 3–5 sold sales per item (eBay “Sold items”, AU only, last 30–90 days, same condition).
-              The median sets the suggestion; you set the price. Net updates live as the price changes.
-            </CardDescription>
+            <CardTitle className="text-base">Price</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3">
             <div className="overflow-x-auto">
@@ -577,8 +553,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               <Alert>
                 <TriangleAlert className="size-4" />
                 <AlertDescription>
-                  Only {summary.stats.count} comp{summary.stats.count === 1 ? "" : "s"} for “{selected.title || "this item"}” — thin
-                  evidence. Add more sold sales before trusting the suggestion.
+                  Only {summary.stats.count} comp{summary.stats.count === 1 ? "" : "s"} — thin evidence.
                 </AlertDescription>
               </Alert>
             )}
@@ -596,33 +571,18 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Write &amp; review — {selected.title || "untitled item"}</CardTitle>
-              <CardDescription>
-                One master description, then all four platform versions in one go. AI-written fields carry an
-                AI badge; anything you edit loses it and is never overwritten.
-              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
-              {/* Grouping FIRST — a grouping error must not cascade into a wrong listing. */}
-              <div className={cn("grid gap-2 rounded-lg border p-3", selected.isBundle && "border-primary/60 bg-primary/[0.03]")}>
+              {/* Bundling FIRST — a bundling error must not cascade into a wrong listing. */}
+              <div className="grid gap-2 rounded-lg border p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium">1 · Grouping — check this first</p>
-                  {selected.isBundle && (
-                    <Badge className="gap-1">
-                      <Package className="size-3" /> Bundle lot
-                    </Badge>
-                  )}
+                  <p className="text-sm font-medium">1 · Bundling — check this first</p>
                   {needsGroupingCall(selected) ? (
                     <Badge variant="destructive">Needs your call</Badge>
                   ) : (
-                    <Badge variant="outline">Grouping sure</Badge>
+                    <Badge variant="outline">Bundling sure</Badge>
                   )}
                 </div>
-                {selected.isBundle && (
-                  <p className="text-sm text-muted-foreground">
-                    Bundle lot — {selected.photoIds.length} photos, one price, one listing. Photos in order,
-                    bundle shot first.
-                  </p>
-                )}
                 <div className="flex flex-wrap gap-1.5">
                   {selected.photoIds.map((pid, pi) => {
                     const p = photoById.get(pid);
@@ -635,6 +595,25 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                         {pi === 0 && <Badge className="absolute top-0.5 left-0.5 px-1 py-0 text-[10px]">Hero</Badge>}
                         {pid === selected.anchorPhotoId && (
                           <Badge variant="secondary" className="absolute bottom-0.5 left-0.5 px-1 py-0 text-[10px]">Bundle shot</Badge>
+                        )}
+                        {items.length > 1 && (
+                          <Select onValueChange={(targetId) => onMovePhoto(selected, pid, String(targetId))}>
+                            <SelectTrigger
+                              className="absolute right-0.5 bottom-0.5 size-5 p-0"
+                              aria-label="Move photo to another item"
+                            >
+                              <Move className="size-3" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {items
+                                .filter((i) => i.id !== selected.id)
+                                .map((other) => (
+                                  <SelectItem key={other.id} value={other.id}>
+                                    Item {items.indexOf(other) + 1}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
                         )}
                       </span>
                     );
@@ -652,32 +631,31 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button size="sm" variant="outline" onClick={() => onMerge(selected)}>
-                    <Merge /> Merge with next item
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={selected.isBundle ? "default" : "outline"}
-                    onClick={() =>
-                      onUpdate(selected.id, {
-                        isBundle: !selected.isBundle,
-                        anchorPhotoId: !selected.isBundle ? selected.anchorPhotoId || selected.photoIds[0] || "" : selected.anchorPhotoId,
-                        groupConfidence: !selected.isBundle ? "high" : selected.groupConfidence,
-                      })
-                    }
-                  >
-                    <Package /> {selected.isBundle ? "Bundle lot ✓" : "Make bundle"}
-                  </Button>
+                  <Select onValueChange={(targetId) => onMerge(selected, String(targetId))} disabled={items.length < 2}>
+                    <SelectTrigger className="w-[150px]" aria-label="Merge with another item">
+                      <Merge className="size-4" />
+                      <SelectValue placeholder="Merge with…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {items
+                        .filter((i) => i.id !== selected.id)
+                        .map((other) => (
+                          <SelectItem key={other.id} value={other.id}>
+                            Item {items.indexOf(other) + 1}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
                   {needsGroupingCall(selected) ? (
                     <Button
                       size="sm"
                       onClick={() => {
                         onUpdate(selected.id, { groupUnsure: false, groupConfidence: "high", workStatus: "waiting-review" });
-                        onLog(`You confirmed the grouping for “${selected.title || "untitled item"}”`, "you");
-                        toast.success("Grouping confirmed — this item can be approved now");
+                        onLog(`You confirmed the bundling for “${selected.title || "untitled item"}”`, "you");
+                        toast.success("Bundling confirmed — this item can be approved now");
                       }}
                     >
-                      <Check /> Grouping looks right
+                      <Check /> Bundling looks right
                     </Button>
                   ) : (
                     <Button
@@ -688,15 +666,14 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                         toast.success("Flagged — stays in “Needs your call” until you decide");
                       }}
                     >
-                      <Flag /> Not sure about this group
+                      <Flag /> Not sure about this bundle
                     </Button>
                   )}
                 </div>
                 <Input
                   value={selected.groupNote}
                   onChange={(e) => onUpdate(selected.id, { groupNote: e.target.value })}
-                  placeholder="Grouping note — e.g. two similar cars, check the base stamp"
-                  aria-label="Grouping note"
+                  aria-label="Bundling note"
                 />
               </div>
               <div className="grid gap-2">
@@ -706,7 +683,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   rows={5}
                   value={selected.masterDescription}
                   onChange={(e) => editField(selected, "masterDescription", e.target.value)}
-                  placeholder="What it is, condition, flaws, what's included — the facts every platform version is built from."
                 />
               </div>
               <div className="flex flex-wrap gap-2">
@@ -721,9 +697,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 >
                   <Wand2 /> Generate all four listings
                 </Button>
-                <span className="self-center text-xs text-muted-foreground">
-                  Regenerating never overwrites a version you edited by hand.
-                </span>
               </div>
               <Tabs value={reviewPlatform} onValueChange={(v) => setReviewPlatform(v as ShootPlatform)}>
                 <TabsList className="flex flex-wrap">
@@ -755,11 +728,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                           copyEdited: { ...selected.copyEdited, [p]: true },
                         });
                       }}
-                      placeholder={`Write or generate the ${p} version…`}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      {p === "eBay" ? "Detailed, specs and condition first — eBay buyers search on detail." : p === "Marketplace" ? "Local pickup in Adelaide front and centre." : p === "Depop" ? "Short, punchy, with hashtags — Depop shoppers scroll fast." : "Condition first, short and factual."}
-                    </p>
                   </TabsContent>
                 ))}
               </Tabs>
@@ -769,7 +738,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <Card className="h-fit lg:sticky lg:top-20">
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Readiness checklist</CardTitle>
-              <CardDescription>The gate: approve is disabled until every row is green.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-2">
               {checks.map((c) => (
@@ -793,10 +761,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   Go to publish <ArrowRight />
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Approving creates the item in Stock (status “To list”) so the dashboard, goal tracking and
-                eBay draft flow can see it. Nothing is published by approving.
-              </p>
             </CardContent>
           </Card>
         </div>
@@ -809,10 +773,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             <>
               <SheetHeader>
                 <SheetTitle>Sold comps — {priceSheetItem.title || "untitled item"}</SheetTitle>
-                <SheetDescription>
-                  Each comp is a real sale: price, where, condition, date. Flagged or excluded comps do not
-                  count toward the median.
-                </SheetDescription>
               </SheetHeader>
               <div className="mt-4 grid gap-3">
                 <div className="grid gap-2 rounded-lg border p-3">
@@ -879,10 +839,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       </TableBody>
                     </Table>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Fees are editable presets — verify them in Seller Hub / Depop Help Centre. eBay AU private
-                    sellers under $25k/yr currently pay no selling fee; some guides still quote the old 13.1%.
-                  </p>
                 </div>
                 {priceSheetItem.comps.map((c) => (
                   <div key={c.id} className={cn("flex items-start justify-between gap-2 rounded-lg border p-3", c.excluded && "opacity-50")}>
@@ -924,16 +880,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Import AI drafts from Nice Agent</DialogTitle>
-            <DialogDescription>
-              Paste the JSON block Nice Agent returned for this batch. Suggestions land with an AI badge and a
-              confidence score. Anything you edited by hand is never overwritten.
-            </DialogDescription>
           </DialogHeader>
           <Textarea
             rows={10}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
-            placeholder='[{"shootItemId": "…", "title": "…", "category": "Diecast", "confidence": 82, "price": 25}]'
             className="font-mono text-xs"
           />
           {importError && <p className="text-sm text-destructive">{importError}</p>}
@@ -948,10 +899,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Batch summary copied</DialogTitle>
-            <DialogDescription>
-              Paste it to Nice Agent in chat. Nice Agent will identify, price and write the listings, then
-              return a JSON block you import here with “Import AI drafts”.
-            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button onClick={() => setShowSummary(false)}>Done</Button>
@@ -971,7 +918,7 @@ function AddCompForm({ onAdd }: { onAdd: (comp: import("@/lib/shoot").ShootComp)
   return (
     <div className="grid gap-2 rounded-lg border p-3">
       <p className="text-sm font-medium">Add a sold comp</p>
-      <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What sold — e.g. Hot Wheels Gulf GT40, loose, mint" />
+      <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What sold" />
       <div className="grid grid-cols-2 gap-2">
         <Input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Sold price ($)" aria-label="Sold price" />
         <Input type="date" value={dateSold} onChange={(e) => setDateSold(e.target.value)} aria-label="Date sold" />

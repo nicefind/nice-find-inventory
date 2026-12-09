@@ -8,15 +8,12 @@ import {
   ClipboardCopy,
   Download,
   ExternalLink,
-  Package,
-  TriangleAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { aud, type Item, type LibraryPhoto } from "@/lib/types";
 import {
   ITEM_WORK_LABEL,
@@ -128,42 +125,26 @@ export function ShootPublish(props: ShootPublishProps) {
       },
     });
     onLog(`Export pack downloaded for “${item.title}” (Depop + Vinted)`, "you");
-    toast.success("Export pack downloaded — photos in order, copy ready to paste");
+    toast.success("Export pack downloaded");
   }
 
   const allPosted = approved.length > 0 && approved.every((i) => i.workStatus === "done");
 
   return (
     <div className="mt-4 grid gap-4">
-      <Alert>
-        <TriangleAlert className="size-4" />
-        <AlertTitle>No silent auto-publish anywhere</AlertTitle>
-        <AlertDescription>
-          eBay goes out as a draft first and only goes live when you tap Publish. Marketplace, Depop and
-          Vinted have no listing API for individual sellers — the export pack is the honest route: cleaned
-          photos in order plus copy-paste text, and you press Publish on each site yourself.
-        </AlertDescription>
-      </Alert>
-
       {blocked.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Not ready to publish ({blocked.length})</CardTitle>
-            <CardDescription>These items are not in the matrix yet — fix the reason, then approve them in Review.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2">
             {blocked.map((it) => (
               <p key={it.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">{it.title || "Untitled item"}</span>
                 {needsGroupingCall(it) ? (
-                  <Badge variant="destructive">Needs your call — grouping unclear</Badge>
+                  <Badge variant="destructive">Needs your call — bundling unclear</Badge>
                 ) : (
                   <Badge variant="outline">{ITEM_WORK_LABEL[it.workStatus]}</Badge>
-                )}
-                {it.isBundle && (
-                  <Badge className="gap-1">
-                    <Package className="size-3" /> Bundle lot
-                  </Badge>
                 )}
               </p>
             ))}
@@ -174,18 +155,13 @@ export function ShootPublish(props: ShootPublishProps) {
       {approved.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Nothing approved yet. Work the Review queue first — approving creates each item in Stock, then it
-            appears here.
+            Nothing approved yet.
           </CardContent>
         </Card>
       ) : (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Platform matrix — {approved.length} approved item{approved.length === 1 ? "" : "s"}</CardTitle>
-            <CardDescription>
-              Rows are items, columns are platforms. One SKU links every copy, so a sale on one platform
-              means marking the others sold — never list the same unique item twice.
-            </CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
             <Table>
@@ -208,11 +184,6 @@ export function ShootPublish(props: ShootPublishProps) {
                       <TableCell className="max-w-48">
                         <span className="block font-medium">{it.title}</span>
                         <span className="flex flex-wrap gap-1">
-                          {it.isBundle && (
-                            <Badge className="gap-1">
-                              <Package className="size-3" /> Bundle lot
-                            </Badge>
-                          )}
                           <span className="text-xs text-muted-foreground">{ITEM_WORK_LABEL[it.workStatus]}</span>
                         </span>
                       </TableCell>
@@ -304,11 +275,6 @@ export function ShootPublish(props: ShootPublishProps) {
         >
           <Check /> Mark batch done
         </Button>
-        {!allPosted && approved.length > 0 && (
-          <span className="self-center text-xs text-muted-foreground">
-            “Mark batch done” lights up once every approved item is marked done.
-          </span>
-        )}
       </div>
     </div>
   );
