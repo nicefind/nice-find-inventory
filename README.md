@@ -296,6 +296,15 @@ Notes:
   eBay user data. Do not enable production until you have said so
   explicitly; the app defaults to sandbox and the code is written
   sandbox-first.
+- **Connect gotcha (found 11 Dec 2026):** the OAuth authorize URL must
+  separate scopes with `%20`, never `+`. `URLSearchParams` encodes spaces
+  as `+`, and eBay's sign-in silently redirects back to the callback with
+  no code and no state when scopes are `+`-separated — consent looks like
+  it worked, then the app reports a mismatch. `buildAuthUrl` in
+  `lib/ebay.ts` builds the query string by hand for this reason; do not
+  "simplify" it back to `URLSearchParams`. Sandbox connect was verified
+  working end to end on 11 Dec 2026, with the refresh token saved in
+  Vercel as `EBAY_REFRESH_TOKEN`.
 
 ## 5) Add your first item
 
