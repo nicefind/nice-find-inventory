@@ -1,8 +1,16 @@
 import { ShopGrid } from "@/components/shop/shop-grid";
+import { getShopListings } from "@/lib/shop-feed";
+
+/** Rebuild at most every 5 minutes, so an item Mitch marks Listed on
+ *  eBay/Depop in Workbench appears in the shop shortly after. */
+export const revalidate = 300;
 
 /** The shop home page IS the shop: one simple hero, then a single
- *  scrolling feed of everything. No sections, no tiles, no tabs. */
-export default function ShopHome() {
+ *  scrolling feed of everything. No sections, no tiles, no tabs.
+ *  The feed is fetched server-side (live Workbench items merged with
+ *  the static test/coming-soon entries — see lib/shop-feed.ts). */
+export default async function ShopHome() {
+  const listings = await getShopListings();
   return (
     <div>
       {/* Hero — left-aligned on phones, centred from sm up */}
@@ -21,7 +29,7 @@ export default function ShopHome() {
 
       {/* The feed — one continuous scroll, no pagination, no tabs */}
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
-        <ShopGrid />
+        <ShopGrid listings={listings} />
       </section>
     </div>
   );

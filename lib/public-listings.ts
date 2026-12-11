@@ -6,30 +6,21 @@
 // shopper should see (title, photos, price, condition, where to buy it).
 //
 // ---------------------------------------------------------------------------
-// TODAY — static sample data (no eBay keys yet)
+// HOW THE SHOP IS FED (Dec 2026)
 // ---------------------------------------------------------------------------
-// The listings below are Mitch's real Dec 2026 Facebook Marketplace
-// listings, plus two items that are not listed anywhere yet ("coming-soon").
-// They are written out by hand here so the storefront can be built and
-// reviewed with zero live calls. Their platform URLs are the real ones.
+// Live products come from Workbench data, not from eBay's API (the Browse
+// API is partner-only, and Mitch parked the draft integration in favour of
+// copy-paste listings). `lib/shop-feed.ts` reads Supabase `items` server-side
+// (public fields only) and shows anything marked Listed on eBay or Depop
+// with its listing link pasted in; Sold items drop off, Marketplace-only
+// items stay off the shop.
 //
-// ---------------------------------------------------------------------------
-// NEXT — the eBay swap (once Mitch's developer account is approved)
-// ---------------------------------------------------------------------------
-// 1. Set EBAY_CLIENT_ID / EBAY_CLIENT_SECRET / EBAY_SELLER_USERNAME in
-//    Vercel env vars (production keyset, EBAY_MARKETPLACE_ID=EBAY_AU).
-// 2. `lib/ebay-public.ts` has `fetchEbayListings()` ready to go: it calls
-//    the Browse API (`GET /buy/browse/v1/item_summary/search?seller=…`)
-//    server-side with a client-credentials app token, caches for an hour,
-//    and maps each eBay itemSummary onto a PublicListing (photo URLs come
-//    from eBay, price from eBay, link is the eBay item URL).
-// 3. Swap the body of `getPublicListings()` below to merge that result
-//    with the Marketplace/Depop rows (read from Supabase `items`, public
-//    fields only) — the page components do not change, they only ever see
-//    PublicListing[]. Sold eBay items simply stop appearing in the search
-//    results, so they drop off the shop automatically; Marketplace/Depop
-//    rows carry their own `status: "sold"` and render as sold, never
-//    buyable.
+// The static listings below are the fallback layer merged underneath the
+// live feed: test products (TEST badge, platform search URLs) and
+// coming-soon items, plus the deactivated Marketplace records kept for
+// their photos. If Supabase is unreachable the shop still renders these.
+// `lib/ebay-public.ts` (Browse API) is parked — do not wire it in without
+// partner access and Mitch's say-so.
 // ---------------------------------------------------------------------------
 
 export type PublicPlatform = "eBay" | "Marketplace" | "Depop";
@@ -604,10 +595,10 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
   },
 ];
 
-/** The public catalogue — active listings only. Inactive records stay
+/** The static catalogue — active listings only. Inactive records stay
  *  in the file (with their photos) so they can come back, but the shop
- *  never sees them. Swap the body for the eBay merge (see header) once
- *  the developer account is approved — callers never change. */
+ *  never sees them. The live shop feed (lib/shop-feed.ts) merges these
+ *  underneath the Listed eBay/Depop items from Workbench. */
 export function getPublicListings(): PublicListing[] {
   return PUBLIC_LISTINGS.filter((l) => l.active !== false);
 }

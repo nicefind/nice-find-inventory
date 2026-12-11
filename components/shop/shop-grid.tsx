@@ -46,7 +46,13 @@ function Chip({
 /** The shop feed: one continuous scrolling list. Filters live behind a
  *  single Filter button — nothing filter-related is visible until the
  *  shopper taps it. */
-export function ShopGrid() {
+export function ShopGrid({
+  listings: initialListings,
+}: {
+  /** Server-fetched feed (live items + static entries). Falls back to
+   *  the static catalogue when rendered without it. */
+  listings?: PublicListing[];
+}) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
@@ -54,7 +60,10 @@ export function ShopGrid() {
   const [platform, setPlatform] = useState("All");
   const [availability, setAvailability] = useState<Availability>("all");
 
-  const listings = useMemo(() => getPublicListings(), []);
+  const listings = useMemo(
+    () => initialListings ?? getPublicListings(),
+    [initialListings],
+  );
   const categories = useMemo(
     () => ["All", ...PUBLIC_CATEGORIES.filter((c) => listings.some((l) => l.category === c))],
     [listings],

@@ -7,12 +7,16 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { aud } from "@/lib/types";
 import {
-  getPublicListing,
   getPublicListings,
   platformCta,
 } from "@/lib/public-listings";
+import { getShopListing, getShopListings } from "@/lib/shop-feed";
 import { PhotoTile } from "@/components/shop/photo-tile";
 import { ProductCard, statusBadge } from "@/components/shop/product-card";
+
+/** Static entries are pre-rendered; live Workbench items render on
+ *  demand and refresh within 5 minutes (same window as the feed). */
+export const revalidate = 300;
 
 export function generateStaticParams() {
   return getPublicListings().map((l) => ({ slug: l.slug }));
@@ -24,10 +28,10 @@ export default async function ShopItemPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const listing = getPublicListing(slug);
+  const listing = await getShopListing(slug);
   if (!listing) notFound();
 
-  const related = getPublicListings()
+  const related = (await getShopListings())
     .filter((l) => l.slug !== listing.slug && l.category === listing.category)
     .slice(0, 3);
   const sold = listing.status === "sold";
