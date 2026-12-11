@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 
 // eBay Sell API client — server only. Uses secrets from env vars; never
 // import this from client code.
@@ -53,14 +53,23 @@ export function isEbayConfigured(): boolean {
  *  redirect — eBay sends Mitch back to the app's callback with a code. */
 export function buildAuthUrl(state: string): string {
   const env = ebayEnvironment();
-  const params = new URLSearchParams({
+  // Build the query string by hand with encodeURIComponent — do NOT use
+  // URLSearchParams here. It encodes spaces as "+", and eBay's authorize
+  // endpoint mishandles "+"-separated scopes: consent appears to succeed
+  // but the redirect back to the Auth Accepted URL arrives with no code
+  // and no state at all (diagnosed 11 Dec 2026 — every "+" URL failed,
+  // every "%20" URL delivered code+state). encodeURIComponent gives %20.
+  const params: Record<string, string> = {
     client_id: process.env.EBAY_CLIENT_ID || "",
     response_type: "code",
     redirect_uri: process.env.EBAY_RU_NAME || "",
     scope: SCOPES.join(" "),
     state,
-  });
-  return `${authHost(env)}/oauth2/authorize?${params.toString()}`;
+  };
+  const query = Object.entries(params)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join("&");
+  return `${authHost(env)}/oauth2/authorize?${query}`;
 }
 
 /**
@@ -71,41 +80,46 @@ export function buildAuthUrl(state: string): string {
  * Chrome Custom Tabs), because the cookie never arrived with the
  * callback. This token carries its own proof instead: HMAC-SHA256 over
  * the payload, keyed by EBAY_CLIENT_SECRET (server-only, never exposed).
- * The callback verifies the signature and the 10-minute expiry, which
+ * The callback verifies the signature and the one-hour expiry, which
  * gives the same CSRF protection without depending on browser storage.
  * Single-use isn't needed here: the `code` eBay returns is itself
  * single-use, so a replayed state without a fresh code buys nothing.
+ * The window is generous on purpose: the state is only a CSRF check,
+ * and a slow sign-in (interruptions, captchas) shouldn't fail the flow.
+ * The token is kept short (~33 chars: expiry + random + truncated MAC)
+ * because eBay echoes the state back through its redirect — a long
+ * token risks being cut short on the way, which would fail the check.
  */
 export function signState(): string {
-  const payload = JSON.stringify({ r: randomUUID(), exp: Date.now() + 600_000 });
-  const body = Buffer.from(payload, "utf8").toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + 3600; // one hour
+  const body = `${exp.toString(36)}.${randomBytes(6).toString("base64url")}`;
   const sig = createHmac("sha256", process.env.EBAY_CLIENT_SECRET || "")
     .update(body)
-    .digest("base64url");
+    .digest("base64url")
+    .slice(0, 16);
   return `${body}.${sig}`;
 }
 
-export function verifyState(state: string): boolean {
+/** "ok" when the state is ours and unexpired; otherwise why it failed,
+ *  so the callback page can say what actually went wrong. */
+export function verifyState(state: string): "ok" | "expired" | "invalid" {
   try {
-    const [body, sig] = state.split(".");
-    if (!body || !sig) return false;
+    const parts = state.split(".");
+    if (parts.length !== 3) return "invalid";
+    const [exp36, , sig] = parts;
+    const body = `${parts[0]}.${parts[1]}`;
     const expected = createHmac("sha256", process.env.EBAY_CLIENT_SECRET || "")
       .update(body)
-      .digest("base64url");
-    const sigBuf = Buffer.from(sig, "base64url");
-    const expBuf = Buffer.from(expected, "base64url");
-    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return false;
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
-      r?: unknown;
-      exp?: unknown;
-    };
-    return (
-      typeof payload.r === "string" &&
-      typeof payload.exp === "number" &&
-      payload.exp > Date.now()
-    );
+      .digest("base64url")
+      .slice(0, 16);
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return "invalid";
+    const exp = parseInt(exp36, 36);
+    if (!Number.isFinite(exp)) return "invalid";
+    return exp > Math.floor(Date.now() / 1000) ? "ok" : "expired";
   } catch {
-    return false;
+    return "invalid";
   }
 }
 

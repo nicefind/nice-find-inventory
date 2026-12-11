@@ -13,10 +13,32 @@ export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
 
-  if (!code || !state || !verifyState(state)) {
+  if (!code) {
+    return htmlPage(
+      "eBay sign-in didn't finish",
+      "eBay sent you back without a sign-in code. Go back to the app and tap <strong>Connect eBay</strong> again.",
+      null,
+    );
+  }
+  if (!state) {
     return htmlPage(
       "eBay sign-in didn't match",
-      "That sign-in link didn't match the one this app started. Go back to the app and tap <strong>Connect eBay</strong> again.",
+      "The sign-in link was missing its marker. Go back to the app and tap <strong>Connect eBay</strong> again — a fresh tap, not an old tab.",
+      null,
+    );
+  }
+  const stateCheck = verifyState(state);
+  if (stateCheck === "expired") {
+    return htmlPage(
+      "eBay sign-in link expired",
+      "That sign-in link expired before it finished. Go back to the app, tap <strong>Connect eBay</strong> again, and complete the sign-in within the hour.",
+      null,
+    );
+  }
+  if (stateCheck !== "ok") {
+    return htmlPage(
+      "eBay sign-in didn't match",
+      "That sign-in link didn't match the one this app started. Go back to the app and tap <strong>Connect eBay</strong> again — a fresh tap, not an old tab.",
       null,
     );
   }
