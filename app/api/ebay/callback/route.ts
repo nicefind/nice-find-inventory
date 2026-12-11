@@ -1,20 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ebayEnvironment, exchangeCodeForTokens } from "../../../../lib/ebay";
+import { ebayEnvironment, exchangeCodeForTokens, verifyState } from "../../../../lib/ebay";
 
 // GET /api/ebay/callback — eBay sends Mitch back here after he signs in.
 // Swaps the code for tokens and shows the refresh token to him ONCE, so he
 // can save it as EBAY_REFRESH_TOKEN in Vercel env vars.
 //
 // This route is outside the passcode gate (see middleware) because eBay's
-// redirect arrives as a fresh browser request; the one-time `state` check
+// redirect arrives as a fresh browser request; the signed `state` check
 // below is what stops a forged callback. The token is never logged and is
 // never stored in the repo or in Supabase.
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
-  const savedState = req.cookies.get("ebay_oauth_state")?.value;
 
-  if (!code || !state || !savedState || state !== savedState) {
+  if (!code || !state || !verifyState(state)) {
     return htmlPage(
       "eBay sign-in didn't match",
       "That sign-in link didn't match the one this app started. Go back to the app and tap <strong>Connect eBay</strong> again.",
@@ -31,7 +30,6 @@ export async function GET(req: NextRequest) {
         "This page shows the token once only — if you lose it, connect eBay again.",
       refreshToken,
     );
-    res.cookies.set("ebay_oauth_state", "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Something went wrong talking to eBay.";

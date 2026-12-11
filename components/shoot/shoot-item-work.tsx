@@ -206,7 +206,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         cleanedUrls: { ...item.cleanedUrls, [photoId]: uploaded.url },
         photoState: { ...item.photoState, [photoId]: "cleaned" },
       });
-      onLog(`Cleaned photo for “${item.title || "untitled item"}” (white preset, 1:1)`, "nice-agent");
+      onLog(`Cleaned photo for “${item.title || "untitled item"}” (white preset)`, "nice-agent");
       toast.success("Cleaned photo saved — original kept");
     } catch {
       toast.error("Photo cleanup failed for this photo");

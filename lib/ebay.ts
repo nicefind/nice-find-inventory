@@ -1,3 +1,5 @@
+import { createHmac, randomUUID, timingSafeEqual } from "crypto";
+
 // eBay Sell API client — server only. Uses secrets from env vars; never
 // import this from client code.
 //
@@ -59,6 +61,52 @@ export function buildAuthUrl(state: string): string {
     state,
   });
   return `${authHost(env)}/oauth2/authorize?${params.toString()}`;
+}
+
+/**
+ * Stateless OAuth `state`: a signed, time-limited token that needs no
+ * cookie. The old flow stored the state in a cookie and compared it on
+ * callback — that broke whenever the sign-in opened in a different
+ * browser or app than the one that started it (in-app browsers, PWAs,
+ * Chrome Custom Tabs), because the cookie never arrived with the
+ * callback. This token carries its own proof instead: HMAC-SHA256 over
+ * the payload, keyed by EBAY_CLIENT_SECRET (server-only, never exposed).
+ * The callback verifies the signature and the 10-minute expiry, which
+ * gives the same CSRF protection without depending on browser storage.
+ * Single-use isn't needed here: the `code` eBay returns is itself
+ * single-use, so a replayed state without a fresh code buys nothing.
+ */
+export function signState(): string {
+  const payload = JSON.stringify({ r: randomUUID(), exp: Date.now() + 600_000 });
+  const body = Buffer.from(payload, "utf8").toString("base64url");
+  const sig = createHmac("sha256", process.env.EBAY_CLIENT_SECRET || "")
+    .update(body)
+    .digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyState(state: string): boolean {
+  try {
+    const [body, sig] = state.split(".");
+    if (!body || !sig) return false;
+    const expected = createHmac("sha256", process.env.EBAY_CLIENT_SECRET || "")
+      .update(body)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sig, "base64url");
+    const expBuf = Buffer.from(expected, "base64url");
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return false;
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
+      r?: unknown;
+      exp?: unknown;
+    };
+    return (
+      typeof payload.r === "string" &&
+      typeof payload.exp === "number" &&
+      payload.exp > Date.now()
+    );
+  } catch {
+    return false;
+  }
 }
 
 function basicAuth(): string {

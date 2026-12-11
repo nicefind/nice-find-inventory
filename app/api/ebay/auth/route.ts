@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildAuthUrl, isEbayConfigured } from "../../../../lib/ebay";
+import { buildAuthUrl, isEbayConfigured, signState } from "../../../../lib/ebay";
 
 // GET /api/ebay/auth — start the eBay sign-in (authorization-code flow).
 // Mitch signs in on eBay's own page; eBay sends him back to /api/ebay/callback.
 // Behind the app's passcode gate (middleware) — only someone logged into the
 // app can start the flow.
+//
+// The `state` is a signed, time-limited token (see signState in lib/ebay) —
+// no cookie is set, so the flow works no matter which browser or app the
+// sign-in opens in. The callback verifies the signature and expiry.
 export async function GET(_req: NextRequest) {
   if (!isEbayConfigured()) {
     return new NextResponse(
@@ -12,14 +16,5 @@ export async function GET(_req: NextRequest) {
       { status: 500, headers: { "Content-Type": "text/plain" } },
     );
   }
-  const state = crypto.randomUUID();
-  const res = NextResponse.redirect(buildAuthUrl(state));
-  // One-time check so a sign-in link from someone else's session is refused.
-  res.cookies.set("ebay_oauth_state", state, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 600,
-  });
-  return res;
+  return NextResponse.redirect(buildAuthUrl(signState()));
 }
