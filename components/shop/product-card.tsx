@@ -82,7 +82,7 @@ export function ProductCard({ listing }: { listing: PublicListing }) {
               href={listing.platformUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-4 hover:underline"
+              className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-4 hover:underline"
             >
               {platformCta(listing.platform)}
               <ArrowUpRight className="size-3" />

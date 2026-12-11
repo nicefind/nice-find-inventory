@@ -1131,7 +1131,7 @@ export default function Home() {
   const selected = selectedId ? items.find((i) => i.id === selectedId) || null : null;
 
   const viewTitle = selected
-    ? selected.title
+    ? "Stock"
     : tab === "dashboard"
       ? "Dashboard"
       : tab === "stock"
@@ -1142,7 +1142,7 @@ export default function Home() {
             ? "Shoot flow"
             : "Social — Instagram posts";
   const viewDescription = selected
-    ? [selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")
+    ? selected.title
     : tab === "dashboard"
       ? `Sold ${aud(dashboard.totalSold)} of $50,000 · ${progressPct.toFixed(1)}% there`
       : tab === "stock"
@@ -1158,7 +1158,7 @@ export default function Home() {
       style={
         {
           "--sidebar-width": "calc(var(--spacing) * 72)",
-          "--header-height": "calc(var(--spacing) * 12)",
+          "--header-height": "calc(var(--spacing) * 14)",
         } as CSSProperties
       }
     >
@@ -1176,33 +1176,13 @@ export default function Home() {
       />
       <SidebarInset>
         <SiteHeader title={viewTitle} description={viewDescription} onAdd={openAdd} />
-        <main className="flex flex-1 flex-col px-4 lg:px-6">
+        <main className="flex flex-1 flex-col px-5 lg:px-8">
 
-      {/* Slim goal strip on every tab except the dashboard itself, where
-          the goal hero below carries the same numbers in full. */}
-      {tab !== "dashboard" && (
-        <>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-            <span className="text-base font-semibold">{aud(dashboard.totalSold)} sold</span>
-            <span className="text-muted-foreground">
-              of $50,000 · {progressPct.toFixed(1)}% · {aud(GOAL - dashboard.totalSold)} to go
-            </span>
-            <span className="text-muted-foreground">· target pace {aud(WEEKLY_PACE)} / week</span>
-          </div>
-          <Progress value={progressPct} className="mt-2 h-2" />
-        </>
-      )}
 
       {/* Navigation now lives in the sidebar (desktop) and the bottom nav (phone). */}
 
-      {isSupabaseConfigured ? (
-        <Alert className="mt-4">
-          <Info className="size-4" />
-          <AlertTitle>Connected to Supabase</AlertTitle>
-          <AlertDescription>Items and photos sync across devices.</AlertDescription>
-        </Alert>
-      ) : (
-        <Alert className="mt-4">
+      {!isSupabaseConfigured && (
+        <Alert className="mt-6">
           <Info className="size-4" />
           <AlertTitle>Local demo mode — connect Supabase to sync</AlertTitle>
           <AlertDescription>
@@ -1290,7 +1270,7 @@ export default function Home() {
                       type="button"
                       className={cn(
                         "relative overflow-hidden rounded-lg border transition",
-                        inDraft ? "ring-2 ring-primary ring-offset-2" : "hover:border-foreground/40",
+                        inDraft ? "ring-2 ring-brand ring-offset-2" : "hover:border-foreground/40",
                       )}
                       onClick={() => {
                         if (inDraft) {
@@ -1819,7 +1799,7 @@ export default function Home() {
                             href={info.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
                           >
                             Open listing <ExternalLink className="size-3.5" />
                           </a>
@@ -1942,7 +1922,7 @@ export default function Home() {
             </>
           )}
 
-          <div className="sticky bottom-0 mt-6 flex flex-wrap gap-2 border-t bg-background/95 py-3 backdrop-blur">
+          <div className="sticky bottom-16 mt-8 flex flex-wrap gap-2 border-t bg-background/95 py-3 backdrop-blur lg:bottom-0">
             <Button variant="outline" onClick={() => openEdit(selected)}>
               <Pencil /> Edit
             </Button>
@@ -1989,7 +1969,7 @@ export default function Home() {
           )}
         </section>
       ) : tab === "dashboard" ? (
-        <section className="mt-6 grid gap-4">
+        <section className="mt-6 grid gap-6">
           {/* Goal hero — the whole point of the shop, up top. */}
           <Card>
             <CardHeader className="pb-2">
@@ -2014,7 +1994,7 @@ export default function Home() {
               <div className="grid gap-1 border-t pt-3">
                 <div className="flex items-baseline justify-between text-sm">
                   <span className="flex items-center gap-1.5">
-                    <TrendingUp className="size-4 text-primary" /> Sold this week
+                    <TrendingUp className="size-4 text-brand" /> Sold this week
                   </span>
                   <span className="font-semibold tabular-nums">
                     {aud(dashboard.soldThisWeek)}
@@ -2027,7 +2007,7 @@ export default function Home() {
           </Card>
 
           {/* KPI cards — every one is a button into the matching stock list. */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+          <div className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 2xl:grid-cols-6">
             <Card
               className="cursor-pointer transition-shadow hover:shadow-md"
               onClick={() => jumpToChip("all")}
@@ -2148,7 +2128,7 @@ export default function Home() {
           </div>
 
           {/* Sales chart + next up, side by side on desktop. */}
-          <div className="grid gap-4 lg:grid-cols-5">
+          <div className="grid gap-6 lg:grid-cols-5">
             <Card className="lg:col-span-3">
               <CardHeader>
                 <CardTitle>Sales — last 6 months</CardTitle>
@@ -2164,7 +2144,7 @@ export default function Home() {
                         {m.total > 0 ? aud(m.total) : ""}
                       </span>
                       <div
-                        className="w-full max-w-10 rounded-t-md bg-primary transition-all"
+                        className="w-full max-w-10 rounded-t-md bg-brand transition-all"
                         style={{ height: `${Math.max(2, (m.total / maxMonthly) * 100)}%` }}
                         title={`${m.label}: ${aud(m.total)}`}
                       />
@@ -2234,7 +2214,7 @@ export default function Home() {
           </div>
 
           {/* Where the stock sits: by category and by platform. */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2">
             <Card>
               <CardHeader>
                 <CardTitle>Stock by category</CardTitle>
@@ -2266,7 +2246,7 @@ export default function Home() {
                       </span>
                       <span className="h-2 w-full overflow-hidden rounded-full bg-muted">
                         <span
-                          className="block h-full rounded-full bg-primary"
+                          className="block h-full rounded-full bg-brand"
                           style={{ width: `${Math.max(3, (c.value / maxCategoryValue) * 100)}%` }}
                         />
                       </span>
@@ -2293,7 +2273,7 @@ export default function Home() {
                     </span>
                     <span className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <span
-                        className="block h-full rounded-full bg-primary"
+                        className="block h-full rounded-full bg-brand"
                         style={{ width: `${Math.max(p.count > 0 ? 3 : 0, (p.count / maxPlatformCount) * 100)}%` }}
                       />
                     </span>
@@ -2420,12 +2400,6 @@ export default function Home() {
 
       ) : tab === "social" ? (
         <section className="mt-6">
-          <h2 className="text-xl font-semibold tracking-tight">Social — Instagram posts</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Plan and draft Instagram posts linked to your items. Pick a photo, edit the caption and hashtags,
-            set a date — then copy the caption and post it from your phone. This app never posts to Instagram
-            for you.
-          </p>
           {socialMissing && (
             <Alert variant="destructive" className="mt-4">
               <TriangleAlert className="size-4" />
@@ -2474,7 +2448,7 @@ export default function Home() {
                               className={cn(
                                 "relative overflow-hidden rounded-lg border transition",
                                 postDraft.photoUrl === u
-                                  ? "ring-2 ring-primary ring-offset-2"
+                                  ? "ring-2 ring-brand ring-offset-2"
                                   : "hover:border-foreground/40",
                               )}
                               onClick={() => setPostDraft({ ...postDraft, photoUrl: u })}
@@ -2643,11 +2617,6 @@ export default function Home() {
         </section>
       ) : tab === "photos" ? (
         <section className="mt-6">
-          <h2 className="text-xl font-semibold tracking-tight">Photo library</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Bulk-upload your shoot photos here, then pick them when you add each item — no typing on shoot day.
-            Photos are resized to a max of 1600px before upload so they stay light.
-          </p>
           {libraryMissing && (
             <Alert variant="destructive" className="mt-4">
               <TriangleAlert className="size-4" />
@@ -2657,7 +2626,7 @@ export default function Home() {
               </AlertDescription>
             </Alert>
           )}
-          <div className="mt-4 grid gap-2">
+          <div className="grid gap-2">
             <Label htmlFor="library-upload">Upload photos</Label>
             <Input
               id="library-upload"
@@ -2786,7 +2755,7 @@ export default function Home() {
           </div>
 
           {!loaded && (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <Card key={i} className="overflow-hidden p-0">
                   <Skeleton className="aspect-[4/3] w-full rounded-none" />
@@ -2842,7 +2811,7 @@ export default function Home() {
             </Card>
           )}
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {visible.map((item) => {
               const stale = isStale(item);
               const listedDays = daysListed(item);
@@ -2906,17 +2875,11 @@ export default function Home() {
         </section>
       )}
 
-      <footer className="mt-10 pb-24 text-[13px] leading-relaxed text-muted-foreground lg:pb-8">
-        <p>
-          Nice Find inventory · Goal: sell $50,000 of stock (target pace {aud(WEEKLY_PACE)} a week). This
-          app does <strong className="text-foreground">not</strong> auto-post to Facebook Marketplace,
-          Depop or Instagram — copy the generated description or caption into each platform and tick the
-          status off here. eBay drafts are only created when you tap “Send to eBay (draft)”, and nothing
-          goes live on eBay until you tap “Publish on eBay”.{" "}
-          <a href="/api/logout" className="font-medium text-primary underline-offset-4 hover:underline">
-            Lock app
-          </a>
-        </p>
+      <footer className="mt-12 flex items-center justify-between border-t pt-5 pb-28 text-[13px] text-muted-foreground lg:pb-8">
+        <p>Nice Find · Workbench</p>
+        <a href="/api/logout" className="font-medium text-brand underline-offset-4 hover:underline">
+          Lock app
+        </a>
       </footer>
 
       <AlertDialog

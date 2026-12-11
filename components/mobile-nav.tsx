@@ -41,14 +41,14 @@ export function MobileNav({ tab, onNavigate, photoCount, readyPosts }: MobileNav
               aria-current={active ? "page" : undefined}
               onClick={() => onNavigate(item.id)}
               className={cn(
-                "relative flex min-h-14 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors",
-                active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                "relative flex min-h-16 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
+                active ? "text-brand" : "text-muted-foreground hover:text-foreground",
               )}
             >
               <item.icon className="size-5" />
               <span>{item.label}</span>
               {item.badge !== null && item.badge !== undefined && (
-                <span className="absolute top-1.5 right-[calc(50%-1.4rem)] flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+                <span className="absolute top-1.5 right-[calc(50%-1.4rem)] flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-brand-foreground tabular-nums">
                   {item.badge}
                 </span>
               )}

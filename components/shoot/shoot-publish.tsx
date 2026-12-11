@@ -192,7 +192,7 @@ export function ShootPublish(props: ShootPublishProps) {
                         <div className="grid gap-1.5">
                           {cellBadge(ebay)}
                           {stock?.platforms.eBay.url && (
-                            <a href={stock.platforms.eBay.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                            <a href={stock.platforms.eBay.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-brand hover:underline">
                               View live <ExternalLink className="size-3" />
                             </a>
                           )}

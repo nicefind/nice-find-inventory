@@ -592,8 +592,7 @@ export function ShootFlow(props: ShootFlowProps) {
     if (!shootLoaded) {
       return (
         <section className="mt-6">
-          <h2 className="text-xl font-semibold tracking-tight">Shoot flow</h2>
-          <Card className="mt-6 border-dashed">
+          <Card className="border-dashed">
             <CardContent className="py-10 text-center">
               <p className="text-sm text-muted-foreground">Loading shoot batches…</p>
             </CardContent>
@@ -603,10 +602,10 @@ export function ShootFlow(props: ShootFlowProps) {
     }
     return (
       <section className="mt-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight">Shoot flow</h2>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            {batches.length} batch{batches.length === 1 ? "" : "es"}
+          </p>
           <Button
             onClick={() => {
               setSetupDraft(emptyShootBatch());
@@ -634,7 +633,7 @@ export function ShootFlow(props: ShootFlowProps) {
             </CardContent>
           </Card>
         ) : (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
             {batches.map((b) => {
               const p = batchProgress(b.id, shootItems);
               return (
@@ -740,7 +739,7 @@ export function ShootFlow(props: ShootFlowProps) {
 
       {/* ---------- Handover + visible status ---------- */}
       {activeBatch.status === "draft" ? (
-        <Card className="mt-4 border-primary/40">
+        <Card className="mt-6 border-brand/40">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">What you still need to do</CardTitle>
           </CardHeader>
@@ -959,7 +958,7 @@ export function ShootFlow(props: ShootFlowProps) {
               </CardContent>
             </Card>
           )}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
             {batchItems.map((item, idx) => (
               <Card
                 key={item.id}
@@ -1000,7 +999,7 @@ export function ShootFlow(props: ShootFlowProps) {
                           <Button
                             size="icon-sm"
                             variant="secondary"
-                            className="absolute top-0.5 right-0.5 size-5"
+                            className="absolute top-1 right-1 size-8"
                             onClick={() => markAnchor(item, pid)}
                             title="Mark as the bundle shot (whole lot together, first)"
                             aria-label="Mark as bundle shot"
@@ -1010,7 +1009,7 @@ export function ShootFlow(props: ShootFlowProps) {
                           {batchItems.length > 1 && (
                             <Select onValueChange={(targetId) => movePhotoTo(item, pid, String(targetId))}>
                               <SelectTrigger
-                                className="absolute right-0.5 bottom-0.5 size-5 p-0"
+                                className="absolute right-1 bottom-1 size-8 p-0"
                                 aria-label="Move photo to another item"
                               >
                                 <Move className="size-3" />

@@ -15,16 +15,16 @@ interface SiteHeaderProps {
 /** dashboard-01 SiteHeader pattern: collapse trigger, current view, actions. */
 export function SiteHeader({ title, description, onAdd }: SiteHeaderProps) {
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 lg:px-6">
+    <header className="flex h-(--header-height) shrink-0 items-center gap-3 border-b px-5 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-14 lg:px-8">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
       <div className="min-w-0">
-        <h1 className="truncate text-base font-semibold tracking-tight">{title}</h1>
+        <h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1>
         <p className="hidden truncate text-xs text-muted-foreground sm:block">{description}</p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <ThemeToggle />
-        <Button onClick={onAdd} size="sm" className="h-9">
+        <Button onClick={onAdd}>
           <Plus /> Add item
         </Button>
       </div>

@@ -54,7 +54,7 @@ export function PhotoTile({
       )}
       aria-label={`${listing.title} — photo coming soon`}
     >
-      <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <span className="flex size-14 items-center justify-center rounded-full bg-brand/10 text-brand">
         <Icon className={cn("size-7", iconClassName)} />
       </span>
       <span className="text-xs font-medium tracking-wide uppercase">

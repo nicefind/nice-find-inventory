@@ -53,11 +53,11 @@ export function Stepper({ steps, current, done = [], onStep, className }: Steppe
             >
               <span
                 className={cn(
-                  "flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors",
+                  "flex size-9 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors",
                   isCurrent
-                    ? "border-primary bg-primary text-primary-foreground"
+                    ? "border-brand bg-brand text-brand-foreground"
                     : isDone
-                      ? "border-primary bg-primary/10 text-primary"
+                      ? "border-brand bg-brand/10 text-brand"
                       : "border-border bg-muted/50 text-muted-foreground",
                 )}
               >
@@ -83,7 +83,7 @@ export function Stepper({ steps, current, done = [], onStep, className }: Steppe
                 aria-hidden
                 className={cn(
                   "mt-4 h-px min-w-4 flex-1 sm:min-w-8",
-                  isDone || i < current ? "bg-primary/60" : "bg-border",
+                  isDone || i < current ? "bg-brand/60" : "bg-border",
                 )}
               />
             )}

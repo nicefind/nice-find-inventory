@@ -148,7 +148,7 @@ export function AppSidebar(props: AppSidebarProps) {
                     <SidebarMenuBadge
                       className={
                         item.alert?.(props)
-                          ? "bg-primary text-primary-foreground"
+                          ? "bg-brand text-brand-foreground"
                           : undefined
                       }
                     >
@@ -164,7 +164,7 @@ export function AppSidebar(props: AppSidebarProps) {
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="grid gap-1.5 rounded-lg border bg-sidebar-accent/50 p-3 group-data-[collapsible=icon]:hidden">
+        <div className="grid gap-2 rounded-xl border bg-sidebar-accent/50 p-4 group-data-[collapsible=icon]:hidden">
           <div className="flex items-baseline justify-between text-xs">
             <span className="font-medium">Sold towards $50,000</span>
             <span className="font-semibold tabular-nums">{props.goalPct.toFixed(0)}%</span>

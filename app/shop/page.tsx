@@ -10,7 +10,7 @@ export default function ShopHome() {
         <h1 className="text-4xl leading-[1.05] font-bold tracking-tight sm:text-5xl">
           The good stuff,
           <br />
-          found one piece <span className="text-primary">at a time.</span>
+          found one piece <span className="text-brand">at a time.</span>
         </h1>
         <p className="mt-4 max-w-lg text-lg text-muted-foreground sm:mx-auto">
           Nice Find is a small Adelaide shop for vintage diecast, 80s and
