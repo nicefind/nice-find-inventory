@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Images, LayoutDashboard, Package, Share2 } from "lucide-react";
+import { Camera, Home, Images, Package } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SidebarTab } from "@/components/app-sidebar";
 
@@ -9,21 +9,18 @@ interface MobileNavProps {
   onNavigate: (tab: SidebarTab) => void;
   /** Unused photos in the library. */
   photoCount: number;
-  /** Social posts with status "Ready". */
-  readyPosts: number;
 }
 
 /**
- * Bottom tab bar for phones — the four tabs stay in thumb reach.
+ * Bottom tab bar for phones — the tabs stay in thumb reach.
  * Hidden on desktop, where the sidebar is the navigation.
  */
-export function MobileNav({ tab, onNavigate, photoCount, readyPosts }: MobileNavProps) {
-  const items: { id: SidebarTab; label: string; icon: typeof LayoutDashboard; badge?: number | null }[] = [
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+export function MobileNav({ tab, onNavigate, photoCount }: MobileNavProps) {
+  const items: { id: SidebarTab; label: string; icon: typeof Home; badge?: number | null }[] = [
+    { id: "dashboard", label: "Home", icon: Home },
     { id: "shoot", label: "Shoot", icon: Camera },
     { id: "stock", label: "Stock", icon: Package },
     { id: "photos", label: "Photos", icon: Images, badge: photoCount > 0 ? photoCount : null },
-    { id: "social", label: "Social", icon: Share2, badge: readyPosts > 0 ? readyPosts : null },
   ];
 
   return (
@@ -31,7 +28,7 @@ export function MobileNav({ tab, onNavigate, photoCount, readyPosts }: MobileNav
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 lg:hidden"
     >
-      <div className="grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
+      <div className="grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
         {items.map((item) => {
           const active = tab === item.id;
           return (

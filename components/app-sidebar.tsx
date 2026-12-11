@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Clock, Images, LayoutDashboard, Lock, Package, Share2, Tag } from "lucide-react";
+import { Camera, Clock, Home, Images, Lock, Package, Tag } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { aud } from "@/lib/types";
 
-export type SidebarTab = "dashboard" | "stock" | "photos" | "social" | "shoot";
+export type SidebarTab = "dashboard" | "stock" | "photos" | "shoot";
 
 export type QueueChip = "needs-photo" | "to-list" | "stale";
 
@@ -30,8 +30,6 @@ interface AppSidebarProps {
   onQueue: (chip: QueueChip) => void;
   /** Unused photos in the library. */
   photoCount: number;
-  /** Social posts with status "Ready". */
-  readyPosts: number;
   needsPhoto: number;
   toList: number;
   staleCount: number;
@@ -39,21 +37,18 @@ interface AppSidebarProps {
   goalPct: number;
 }
 
-const NAV: { id: SidebarTab; label: string; icon: typeof LayoutDashboard; badge?: (p: AppSidebarProps) => number | null }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+const NAV: { id: SidebarTab; label: string; icon: typeof Home; badge?: (p: AppSidebarProps) => number | null }[] = [
+  { id: "dashboard", label: "Home", icon: Home },
   { id: "shoot", label: "Shoot", icon: Camera },
   { id: "stock", label: "Stock", icon: Package },
+];
+
+const LIBRARY_NAV: { id: SidebarTab; label: string; icon: typeof Home; badge?: (p: AppSidebarProps) => number | null }[] = [
   {
     id: "photos",
     label: "Photos",
     icon: Images,
     badge: (p) => (p.photoCount > 0 ? p.photoCount : null),
-  },
-  {
-    id: "social",
-    label: "Social",
-    icon: Share2,
-    badge: (p) => (p.readyPosts > 0 ? p.readyPosts : null),
   },
 ];
 
@@ -92,7 +87,7 @@ export function AppSidebar(props: AppSidebarProps) {
               size="lg"
               isActive={tab === "dashboard"}
               onClick={() => go("dashboard")}
-              tooltip="nice find — Dashboard"
+              tooltip="nice find — Home"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -111,7 +106,7 @@ export function AppSidebar(props: AppSidebarProps) {
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+          <SidebarGroupLabel>Workbench</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {NAV.map((item) => {
@@ -158,6 +153,32 @@ export function AppSidebar(props: AppSidebarProps) {
                   </SidebarMenuItem>
                 )
               )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Library</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {LIBRARY_NAV.map((item) => {
+                const badge = item.badge?.(props);
+                return (
+                  <SidebarMenuItem key={item.id}>
+                    <SidebarMenuButton
+                      isActive={tab === item.id}
+                      onClick={() => go(item.id)}
+                      tooltip={item.label}
+                    >
+                      <item.icon />
+                      <span>{item.label}</span>
+                      {badge !== null && badge !== undefined && (
+                        <SidebarMenuBadge>{badge}</SidebarMenuBadge>
+                      )}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

@@ -18,7 +18,7 @@
  * which is how Nice Agent picks it up (see README, "Shoot Flow").
  * When a shoot item is approved it is created as a real inventory Item
  * (status "To list") via saveItem, so dashboard goal tracking and the
- * existing Stock/Photos/Social tabs see it.
+ * existing Stock/Photos tabs see it.
  */
 
 import type { Category, Item, PlatformName } from "./types";

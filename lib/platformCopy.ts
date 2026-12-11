@@ -30,11 +30,6 @@ function hashtags(item: Item): string {
   return [...new Set(tags)].join(" ");
 }
 
-/** Hashtags for a post, suggested from the item's category and details. */
-export function instagramHashtags(item: Item): string {
-  return hashtags(item);
-}
-
 /** Depop: short, punchy, hashtags — Depop shoppers scroll fast. */
 export function depopDescription(item: Item): string {
   const parts: string[] = [];

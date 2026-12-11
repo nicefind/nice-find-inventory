@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Camera, Plus } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -10,10 +10,11 @@ interface SiteHeaderProps {
   title: string;
   description: string;
   onAdd: () => void;
+  onShoot: () => void;
 }
 
 /** dashboard-01 SiteHeader pattern: collapse trigger, current view, actions. */
-export function SiteHeader({ title, description, onAdd }: SiteHeaderProps) {
+export function SiteHeader({ title, description, onAdd, onShoot }: SiteHeaderProps) {
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-3 border-b px-5 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-14 lg:px-8">
       <SidebarTrigger className="-ml-1" />
@@ -24,8 +25,14 @@ export function SiteHeader({ title, description, onAdd }: SiteHeaderProps) {
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <ThemeToggle />
-        <Button onClick={onAdd}>
+        <Button variant="outline" onClick={onAdd} className="hidden sm:inline-flex">
           <Plus /> Add item
+        </Button>
+        <Button variant="outline" size="icon" onClick={onAdd} aria-label="Add item" className="sm:hidden">
+          <Plus />
+        </Button>
+        <Button onClick={onShoot}>
+          <Camera /> New shoot
         </Button>
       </div>
     </header>
