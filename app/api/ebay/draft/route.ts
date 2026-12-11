@@ -31,8 +31,18 @@ export async function POST(req: NextRequest) {
   if (loadErr || !row) {
     return NextResponse.json({ error: "Could not find that item." }, { status: 404 });
   }
-  const item = row as unknown as Item;
-  const askingPrice = Number(item.askingPrice || 0);
+  // Supabase rows are snake_case; the app's Item type is camelCase.
+  // Map the fields this route (and ebayDescription) read, or they come
+  // back undefined — askingPrice was the one that bit first.
+  const r = row as Record<string, unknown>;
+  const item = {
+    ...(row as unknown as Item),
+    askingPrice: Number(r.asking_price ?? 0),
+    eraBrand: String(r.era_brand ?? ""),
+    pickupLocation: String(r.pickup_location ?? ""),
+    priceNotes: String(r.price_notes ?? ""),
+  };
+  const askingPrice = item.askingPrice;
   if (askingPrice <= 0) {
     return NextResponse.json(
       { error: "Set an asking price first — eBay needs a price." },
