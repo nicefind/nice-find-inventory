@@ -110,7 +110,7 @@ import {
 } from "../lib/types";
 import { deletePhotoFromSupabase, getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "../lib/supabase";
 import { resizeImageFile } from "../lib/images";
-import { platformDescription, platformHint } from "../lib/platformCopy";
+import { platformDescription } from "../lib/platformCopy";
 
 const LOCAL_KEY = "nice-find-items-v1";
 const LOCAL_LIBRARY_KEY = "nice-find-library-v1";
@@ -286,20 +286,6 @@ function listedCount(item: Item): number {
 
 type Chip = "all" | "needs-photo" | "to-list" | "listed" | "sold" | "stale";
 
-// eBay connection as reported by /api/ebay/status (booleans only, no secrets).
-interface EbayStatus {
-  configured: boolean;
-  environment: string;
-  connected: boolean;
-  error?: string;
-}
-
-interface EbayFees {
-  total: number;
-  currency: string;
-  lines: { type: string; value: number }[];
-}
-
 interface ConfirmState {
   title: string;
   description: string;
@@ -335,6 +321,10 @@ export default function Home() {
   const [homeBatches, setHomeBatches] = useState<ShootBatch[]>([]);
   const [homeShootItems, setHomeShootItems] = useState<ShootItem[]>([]);
   const [activePlatform, setActivePlatform] = useState<PlatformName>("eBay");
+  const [heroIndex, setHeroIndex] = useState(0);
+  useEffect(() => {
+    setHeroIndex(0);
+  }, [selectedId]);
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState<Item>(emptyItem());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -348,11 +338,6 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   // One confirm dialog for every destructive action (delete, publish, $0 price).
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
-  // eBay listing (sandbox in v1): connection status, draft fees, action state.
-  const [ebayStatus, setEbayStatus] = useState<EbayStatus | null>(null);
-  const [ebayFees, setEbayFees] = useState<EbayFees | null>(null);
-  const [ebayBusy, setEbayBusy] = useState(false);
-  const [ebayMsg, setEbayMsg] = useState("");
 
   // Load items once.
   useEffect(() => {
@@ -420,44 +405,6 @@ export default function Home() {
   }, [library, loaded]);
 
 
-  // eBay: check the connection once (keys set? does the saved sign-in work?).
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch("/api/ebay/status");
-        setEbayStatus((await res.json()) as EbayStatus);
-      } catch {
-        setEbayStatus({ configured: false, environment: "sandbox", connected: false, error: "Could not reach the app." });
-      }
-    })();
-  }, []);
-
-  // eBay: when the open item has a draft, fetch what eBay would charge.
-  const selectedEbayOfferId = selectedId
-    ? items.find((i) => i.id === selectedId)?.ebayOfferId || ""
-    : "";
-  const selectedEbayDraftStatus = selectedId
-    ? items.find((i) => i.id === selectedId)?.ebayDraftStatus || ""
-    : "";
-  useEffect(() => {
-    if (selectedEbayDraftStatus !== "draft" || !selectedEbayOfferId) {
-      setEbayFees(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/ebay/fees?offerId=${encodeURIComponent(selectedEbayOfferId)}`);
-        const data = await res.json();
-        if (!cancelled) setEbayFees(res.ok ? (data.fees as EbayFees) : null);
-      } catch {
-        if (!cancelled) setEbayFees(null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedEbayOfferId, selectedEbayDraftStatus]);
 
   useEffect(() => {
     if (tab !== "dashboard") return;
@@ -704,8 +651,6 @@ export default function Home() {
   /** Send this item to eBay as a draft. Nothing goes live — the draft
    *  sits unpublished on eBay until Mitch taps "Publish on eBay". */
   async function sendEbayDraft(item: Item) {
-    setEbayBusy(true);
-    setEbayMsg("");
     try {
       const res = await fetch("/api/ebay/draft", {
         method: "POST",
@@ -714,15 +659,13 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setEbayMsg(data.error || "Could not send the draft to eBay.");
+        toast.error(data.error || "Could not send the draft to eBay.");
         return;
       }
       patchItem(item.id, { ebayOfferId: data.offerId, ebayDraftStatus: "draft" });
       toast.success("Draft sent to eBay — not live yet");
     } catch {
-      setEbayMsg("Could not reach the app — check your connection and try again.");
-    } finally {
-      setEbayBusy(false);
+      toast.error("Could not reach the app — check your connection and try again.");
     }
   }
 
@@ -740,8 +683,6 @@ export default function Home() {
   }
 
   async function doPublishEbay(item: Item) {
-    setEbayBusy(true);
-    setEbayMsg("");
     try {
       const res = await fetch("/api/ebay/publish", {
         method: "POST",
@@ -750,7 +691,7 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setEbayMsg(data.error || "Could not publish the draft on eBay.");
+        toast.error(data.error || "Could not publish the draft on eBay.");
         return;
       }
       patchItem(item.id, {
@@ -760,12 +701,10 @@ export default function Home() {
           eBay: { status: "Listed", listedDate: todayLocal(), url: data.listingUrl },
         },
       });
-      if (data.warning) setEbayMsg(data.warning);
+      if (data.warning) toast.error(data.warning);
       toast.success("Published on eBay");
     } catch {
-      setEbayMsg("Could not reach the app — check your connection and try again.");
-    } finally {
-      setEbayBusy(false);
+      toast.error("Could not reach the app — check your connection and try again.");
     }
   }
 
@@ -1612,287 +1551,292 @@ export default function Home() {
       </Dialog>
 
       {selected ? (
-        <section className="mx-auto mt-6 w-full max-w-4xl">
-          <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
+        <section className="mt-6">
+          <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)} className="-ml-2">
             <ArrowLeft /> Back to stock
           </Button>
-          {selected.photos.length > 0 && (
-            <div className="mt-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={selected.photos[0]}
-                alt={selected.title}
-                className="max-h-[420px] w-full rounded-lg border bg-muted object-contain"
-              />
-              {selected.photos.length > 1 && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {selected.photos.slice(1).map((p, i) => (
+
+          {/* Title + price — the two things that matter, first. */}
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 max-w-3xl">
+              <h2 className="text-2xl font-semibold tracking-tight text-balance">{selected.title}</h2>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {[selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Badge variant={selected.status === "Sold" ? "default" : "secondary"}>
+                {stageLabel(selected)}
+              </Badge>
+              {selected.isSample && <Badge variant="outline">Sample</Badge>}
+              {isStale(selected) && (
+                <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-950">
+                  Stale — listed {daysListed(selected)} days
+                </Badge>
+              )}
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="text-3xl font-semibold tabular-nums">
+              {selected.status === "Sold" ? aud(selected.soldPrice) : aud(selected.askingPrice)}
+            </span>
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {selected.status === "Sold"
+                ? `sold${selected.soldDate ? ` ${selected.soldDate}` : ""} · paid ${aud(selected.cost)} · profit ${aud(realisedProfit(selected))}`
+                : `asking · paid ${aud(selected.cost)} · ${aud(selected.askingPrice - selected.cost)} potential profit`}
+            </span>
+          </div>
+
+          <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
+            {/* Gallery + details */}
+            <div className="grid gap-6">
+              <div>
+                <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
+                  {selected.photos.length > 0 ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      key={i}
-                      src={p}
-                      alt={`${selected.title} photo ${i + 2}`}
-                      className="h-20 w-20 rounded-lg border object-cover"
+                      src={selected.photos[Math.min(heroIndex, selected.photos.length - 1)]}
+                      alt={selected.title}
+                      className="h-full w-full object-contain p-4"
                     />
-                  ))}
+                  ) : (
+                    <div className="grid justify-items-center gap-2 text-neutral-400">
+                      <Camera className="size-10" />
+                      <p className="text-sm">No photos yet</p>
+                    </div>
+                  )}
+                </div>
+                {selected.photos.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {selected.photos.map((photo, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setHeroIndex(i)}
+                        aria-label={`Show photo ${i + 1}`}
+                        aria-current={i === heroIndex || undefined}
+                        className={cn(
+                          "flex size-16 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 transition",
+                          i === heroIndex ? "ring-2 ring-brand" : "ring-foreground/10 hover:ring-foreground/30",
+                        )}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
+                      </button>
+                    ))}
+                    <span className="ml-1 text-xs text-muted-foreground tabular-nums">
+                      {selected.photos.length} photo{selected.photos.length === 1 ? "" : "s"} · hero first
+                    </span>
+                    <a
+                      href={selected.photos[Math.min(heroIndex, selected.photos.length - 1)]}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+                    >
+                      Open full size <ExternalLink className="size-3.5" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {(selected.description || selected.completeness || selected.priceNotes) && (
+                <div className="grid gap-3 text-sm">
+                  {selected.description && (
+                    <p className="leading-relaxed whitespace-pre-wrap">{selected.description}</p>
+                  )}
+                  {selected.completeness && (
+                    <p className="text-muted-foreground">
+                      <span className="font-medium text-foreground">Completeness:</span> {selected.completeness}
+                    </p>
+                  )}
+                  {selected.priceNotes && (
+                    <p className="text-muted-foreground">
+                      <span className="font-medium text-foreground">Notes:</span> {selected.priceNotes}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
-          )}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Badge variant={selected.status === "Sold" ? "default" : "secondary"}>{stageLabel(selected)}</Badge>
-            <Badge variant="outline">{selected.category}</Badge>
-            {selected.isSample && <Badge variant="outline">Sample</Badge>}
-            {isStale(selected) && (
-              <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-950">
-                Stale — listed {daysListed(selected)} days
-              </Badge>
+
+            {/* Sell panel — copy-paste checklist per platform. */}
+            {selected.status === "Sold" ? (
+              <Card className="gap-3 bg-muted/50">
+                <CardHeader className="pb-0">
+                  <CardTitle>Sold</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-1.5 pt-0 text-sm">
+                  <p>
+                    <strong>{aud(selected.soldPrice)}</strong>
+                    {selected.soldDate ? ` · ${selected.soldDate}` : ""}
+                    {(() => {
+                      const soldOn = PLATFORM_NAMES.filter((p) => selected.platforms[p].status === "Sold");
+                      return soldOn.length > 0 ? ` · via ${soldOn.join(", ")}` : "";
+                    })()}
+                  </p>
+                  <p className="text-muted-foreground tabular-nums">
+                    Paid {aud(selected.cost)} · Profit {aud(realisedProfit(selected))}
+                    {selected.postage > 0 || selected.fees > 0
+                      ? ` · postage ${aud(selected.postage)} · fees ${aud(selected.fees)}`
+                      : " · no postage or fees"}
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card className="gap-4 lg:sticky lg:top-20">
+                <CardHeader className="pb-0">
+                  <CardTitle>Sell it</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-4 pt-0">
+                  <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)}>
+                    <TabsList variant="line" className="w-full overflow-x-auto">
+                      {PLATFORM_NAMES.map((p) => (
+                        <TabsTrigger key={p} value={p}>
+                          {p === "Marketplace" ? "Marketplace" : p}
+                          <span
+                            className={cn(
+                              "size-2 rounded-full",
+                              selected.platforms[p].status === "Listed"
+                                ? "bg-emerald-500"
+                                : selected.platforms[p].status === "Sold"
+                                  ? "bg-brand"
+                                  : "bg-muted-foreground/30",
+                            )}
+                            title={selected.platforms[p].status}
+                          />
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+
+                  {(() => {
+                    const p = activePlatform;
+                    const info = selected.platforms[p];
+                    const text = platformDescription(p, selected);
+                    const photoLimit = p === "eBay" ? 24 : p === "Marketplace" ? 10 : 4;
+                    return (
+                      <div className="grid gap-4">
+                        {/* Copy rows — the listing job, top to bottom. */}
+                        <div className="grid gap-2">
+                          <div className="flex items-center gap-2">
+                            <p className="min-w-0 flex-1 truncate text-sm" title={selected.title}>
+                              {selected.title}
+                            </p>
+                            <Button variant="outline" size="sm" onClick={() => copyText(selected.title)}>
+                              <Copy /> Title
+                            </Button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <p className="min-w-0 flex-1 text-sm tabular-nums">{aud(selected.askingPrice)}</p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => copyText(String(selected.askingPrice))}
+                            >
+                              <Copy /> Price
+                            </Button>
+                          </div>
+                          <pre className="max-h-44 overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
+                            {text}
+                          </pre>
+                          <Button onClick={() => copyText(text)}>
+                            <Copy /> Copy {p === "Marketplace" ? "Marketplace" : p} description
+                          </Button>
+                          <p className="text-xs text-muted-foreground">
+                            Photos: {Math.min(selected.photos.length, photoLimit)} of {selected.photos.length}{" "}
+                            used · {p} takes {p === "Depop" ? "4 in the app (8 on web), hero first" : `up to ${photoLimit}`}
+                          </p>
+                        </div>
+
+                        {/* Bookkeeping — after listing. */}
+                        <div className="grid gap-3 border-t pt-4">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="grid gap-1.5">
+                              <Label>Status</Label>
+                              <Select
+                                value={info.status}
+                                onValueChange={(v) =>
+                                  updatePlatform(selected, p, {
+                                    status: v as PlatformStatus,
+                                    listedDate:
+                                      v === "Listed" && !info.listedDate
+                                        ? new Date().toISOString().slice(0, 10)
+                                        : info.listedDate,
+                                  })
+                                }
+                              >
+                                <SelectTrigger className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {PLATFORM_STATUSES.map((s) => (
+                                    <SelectItem key={s} value={s}>
+                                      {s}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="grid gap-1.5">
+                              <Label>Listed date</Label>
+                              <Input
+                                type="date"
+                                value={info.listedDate}
+                                onChange={(e) => updatePlatform(selected, p, { listedDate: e.target.value })}
+                              />
+                            </div>
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label>Listing URL</Label>
+                            <Input
+                              value={info.url}
+                              onChange={(e) => updatePlatform(selected, p, { url: e.target.value })}
+                              placeholder="Paste the live listing link"
+                            />
+                            {info.status === "Listed" && info.url && (p === "eBay" || p === "Depop") && (
+                              <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                <Check className="size-3.5" /> Shows in the public shop
+                              </p>
+                            )}
+                            {info.status === "Listed" && !info.url && (p === "eBay" || p === "Depop") && (
+                              <p className="text-xs text-muted-foreground">
+                                Paste the listing link and it appears in the public shop.
+                              </p>
+                            )}
+                            {info.url && (
+                              <a
+                                href={info.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex w-fit items-center gap-1 text-sm font-medium text-brand hover:underline"
+                              >
+                                Open listing <ExternalLink className="size-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
             )}
           </div>
-          <h2 className="mt-3 text-2xl font-semibold tracking-tight">{selected.title}</h2>
-          <p className="mt-1 text-sm font-medium">
-            Paid {aud(selected.cost)} · Asking {aud(selected.askingPrice)}
-            {selected.status === "Sold" ? ` · Sold ${aud(selected.soldPrice)}` : ""}
-          </p>
-          {selected.description && (
-            <p className="mt-3 text-sm whitespace-pre-wrap">{selected.description}</p>
-          )}
-          <p className="mt-3 text-sm text-muted-foreground">
-            {[selected.eraBrand, selected.condition, selected.category].filter(Boolean).join(" · ")}
-          </p>
-          {selected.completeness && (
-            <p className="mt-1 text-sm text-muted-foreground">Completeness: {selected.completeness}</p>
-          )}
-          {selected.priceNotes && (
-            <p className="mt-1 text-sm text-muted-foreground">Notes: {selected.priceNotes}</p>
-          )}
 
-          {selected.status === "Sold" ? (
-            <Card className="mt-4 bg-muted/50">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Sold</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm">
-                <p>
-                  <strong>Sold for {aud(selected.soldPrice)}</strong>
-                  {selected.soldDate ? ` · ${selected.soldDate}` : ""}
-                  {(() => {
-                    const soldOn = PLATFORM_NAMES.filter((p) => selected.platforms[p].status === "Sold");
-                    return soldOn.length > 0 ? ` · via ${soldOn.join(", ")}` : "";
-                  })()}
-                </p>
-                <p className="mt-1 text-muted-foreground">
-                  Paid {aud(selected.cost)} · Profit {aud(realisedProfit(selected))}
-                  {selected.postage > 0 || selected.fees > 0 ? ` (postage ${aud(selected.postage)} · fees ${aud(selected.fees)})` : " · no postage or fees"}
-                </p>
-              </CardContent>
-            </Card>
-          ) : (
-            <>
-              <h3 className="mt-6 text-base font-semibold">Sell it</h3>
-              <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)} className="mt-2">
-                <TabsList variant="line" className="w-full overflow-x-auto">
-                  {PLATFORM_NAMES.map((p) => (
-                    <TabsTrigger key={p} value={p}>
-                      {p === "Marketplace" ? "Facebook Marketplace" : p}
-                      <Badge variant="secondary" className="ml-1">
-                        {selected.platforms[p].status}
-                      </Badge>
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-              {(() => {
-                const p = activePlatform;
-                const info = selected.platforms[p];
-                const text = platformDescription(p, selected);
-                return (
-                  <Card className="mt-4">
-                    <CardContent className="grid gap-4 pt-6">
-                      <p className="text-xs text-muted-foreground">{platformHint(p)}</p>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="grid gap-2">
-                          <Label>Status</Label>
-                          <Select
-                            value={info.status}
-                            onValueChange={(v) => updatePlatform(selected, p, { status: v as PlatformStatus })}
-                          >
-                            <SelectTrigger className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {PLATFORM_STATUSES.map((s) => (
-                                <SelectItem key={s} value={s}>
-                                  {s}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="grid gap-2">
-                          <Label>Listed date</Label>
-                          <Input
-                            type="date"
-                            value={info.listedDate}
-                            onChange={(e) => updatePlatform(selected, p, { listedDate: e.target.value })}
-                          />
-                        </div>
-                      </div>
-                      <div className="grid gap-2">
-                        <Label>Listing URL</Label>
-                        <Input
-                          value={info.url}
-                          onChange={(e) => updatePlatform(selected, p, { url: e.target.value })}
-                          placeholder="https://…"
-                        />
-                      </div>
-                      <pre className="max-h-[220px] overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
-                        {text}
-                      </pre>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => copyText(text)}>
-                          <Copy /> Copy {p} description
-                        </Button>
-                        {info.url && (
-                          <a
-                            href={info.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
-                          >
-                            Open listing <ExternalLink className="size-3.5" />
-                          </a>
-                        )}
-                      </div>
-                      {p === "eBay" && (
-                        <div className="border-t pt-4">
-                          <h4 className="text-sm font-semibold">eBay listing</h4>
-                          {ebayStatus === null ? (
-                            <p className="mt-1 text-xs text-muted-foreground">Checking eBay…</p>
-                          ) : !ebayStatus.configured ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              eBay isn’t connected yet. Add the eBay keys in Vercel env vars — see the README,
-                              “eBay listing”. Sandbox only for now.
-                            </p>
-                          ) : !ebayStatus.connected ? (
-                            <>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                eBay keys are set, but the connection didn’t work
-                                {ebayStatus.error ? `: ${ebayStatus.error}` : "."}
-                              </p>
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                <Button
-                                  size="sm"
-                                  onClick={() => {
-                                    window.location.href = "/api/ebay/auth";
-                                  }}
-                                >
-                                  Connect eBay
-                                </Button>
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                eBay connected (
-                                {ebayStatus.environment === "sandbox"
-                                  ? "sandbox — test listings only"
-                                  : "production"}
-                                ).
-                              </p>
-                              {selected.ebayDraftStatus === "draft" && selected.ebayOfferId ? (
-                                <>
-                                  <p className="mt-2 text-sm">
-                                    Draft on eBay — offer {selected.ebayOfferId}. Not live yet, buyers can’t see
-                                    it.
-                                  </p>
-                                  {ebayFees ? (
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                      eBay fees: about {aud(ebayFees.total)} on a {aud(selected.askingPrice)}{" "}
-                                      sale
-                                      {ebayFees.lines.length > 0
-                                        ? ` (${ebayFees.lines.map((l) => `${l.type}: ${aud(l.value)}`).join(" · ")})`
-                                        : ""}
-                                      .
-                                    </p>
-                                  ) : (
-                                    <p className="mt-1 text-xs text-muted-foreground">Checking fees…</p>
-                                  )}
-                                  <div className="mt-3 flex flex-wrap gap-2">
-                                    <Button size="sm" disabled={ebayBusy} onClick={() => publishEbay(selected)}>
-                                      {ebayBusy ? "Publishing…" : "Publish on eBay"}
-                                    </Button>
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={ebayBusy}
-                                      onClick={() => sendEbayDraft(selected)}
-                                    >
-                                      Send a fresh draft
-                                    </Button>
-                                  </div>
-                                </>
-                              ) : selected.ebayDraftStatus === "published" ? (
-                                <p className="mt-2 text-sm">
-                                  Live on eBay — the listing link is in the URL box above.
-                                </p>
-                              ) : (
-                                <>
-                                  {!isSupabaseConfigured && (
-                                    <p className="text-xs text-muted-foreground">
-                                      Set up Supabase first — drafts need it.
-                                    </p>
-                                  )}
-                                  <div className="mt-2 flex flex-wrap gap-2">
-                                    <Button
-                                      size="sm"
-                                      disabled={
-                                        ebayBusy ||
-                                        !isSupabaseConfigured ||
-                                        selected.askingPrice <= 0 ||
-                                        selected.photos.filter((u) => u.startsWith("http")).length === 0
-                                      }
-                                      onClick={() => sendEbayDraft(selected)}
-                                    >
-                                      {ebayBusy ? "Sending draft…" : "Send to eBay (draft)"}
-                                    </Button>
-                                  </div>
-                                  {selected.askingPrice <= 0 && (
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                      Set an asking price first — eBay needs a price.
-                                    </p>
-                                  )}
-                                  {selected.photos.filter((u) => u.startsWith("http")).length === 0 && (
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                      Add a photo first — eBay needs a photo link.
-                                    </p>
-                                  )}
-                                </>
-                              )}
-                              {ebayMsg && <p className="mt-2 text-xs font-medium text-destructive">{ebayMsg}</p>}
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                );
-              })()}
-            </>
-          )}
-
-          <div className="sticky bottom-16 mt-8 flex flex-wrap gap-2 border-t bg-background/95 py-3 backdrop-blur lg:bottom-0">
-            <Button variant="outline" onClick={() => openEdit(selected)}>
-              <Pencil /> Edit
-            </Button>
+          <div className="sticky bottom-16 mt-8 flex flex-wrap items-center gap-2 border-t bg-background/95 py-3 backdrop-blur lg:bottom-0">
             {selected.status !== "Sold" && (
               <Button onClick={() => markAsSold(selected)}>Mark as sold</Button>
             )}
-            <Button variant="destructive" onClick={() => handleDelete(selected.id, selected.title)}>
+            <Button variant="outline" onClick={() => openEdit(selected)}>
+              <Pencil /> Edit
+            </Button>
+            <Button
+              variant="ghost"
+              className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => handleDelete(selected.id, selected.title)}
+            >
               <Trash2 /> Delete
             </Button>
           </div>
-
         </section>
       ) : tab === "dashboard" ? (
         <section className="mt-6 grid gap-6">
