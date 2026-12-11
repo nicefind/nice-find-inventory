@@ -305,6 +305,17 @@ Notes:
   "simplify" it back to `URLSearchParams`. Sandbox connect was verified
   working end to end on 11 Dec 2026, with the refresh token saved in
   Vercel as `EBAY_REFRESH_TOKEN`.
+- **Business policies (11 Dec 2026):** Mitch's real account is not opted
+  in to Business Policies — its settings live per listing (calculated
+  AusPost Parcel Post, buyer pays, 1 business day handling, Mile End SA
+  5031, free local pickup, Click & Collect, Australia only, no immediate
+  payment, no returns). Matching policies were created on the sandbox
+  test account (US sandbox substitutions: USPS Ground Advantage, ZIP
+  90210) and their IDs saved in Vercel as
+  `EBAY_FULFILLMENT_POLICY_ID`, `EBAY_PAYMENT_POLICY_ID` and
+  `EBAY_RETURN_POLICY_ID`. Before production, the real account either
+  opts in to Business Policies or the app creates policies via the
+  Account API — Mitch's call.
 
 ## 5) Add your first item
 
