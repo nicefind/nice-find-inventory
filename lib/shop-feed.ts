@@ -1,4 +1,4 @@
-// Public shop feed — live Workbench items merged with the static catalogue.
+// Public shop feed — live Workbench items only.
 //
 // SERVER ONLY: import this from server components (app/shop/*), never from
 // a client component. It reads Supabase `items` with the anon key, selecting
@@ -15,18 +15,16 @@
 // items never appear — the shop is for buy-online items only. An item
 // listed on both eBay and Depop shows once, linking to eBay.
 //
-// The static entries in lib/public-listings.ts (test products, coming-soon
-// items) are merged in underneath, so the shop is never empty. If Supabase
-// is unreachable or returns nothing, the shop renders the static entries
-// alone. A live item replaces a static entry with the same title, so a
-// coming-soon item that later gets listed never shows twice.
+// No placeholders: the shop reflects Workbench exactly (Mitch, 12 Dec
+// 2026). If nothing is Listed on eBay/Depop, the shop is honestly empty.
+// The old static test/coming-soon entries in lib/public-listings.ts are
+// no longer merged in.
 //
 // Freshness: the shop pages set `revalidate = 300`, so a newly Listed item
 // appears within about five minutes (first visit after the window).
 
 import { getSupabase } from "./supabase";
 import {
-  getPublicListings,
   type PublicListing,
   type PublicPlatform,
 } from "./public-listings";
@@ -195,16 +193,10 @@ async function fetchLiveListings(): Promise<PublicListing[]> {
   }
 }
 
-/** The shop catalogue: live Listed eBay/Depop items first (newest first),
- *  then the static test/coming-soon entries. Never throws, never empty
- *  while static entries exist. */
+/** The shop catalogue: live Listed eBay/Depop items only, newest first.
+ *  No placeholder/static entries — the shop reflects Workbench. */
 export async function getShopListings(): Promise<PublicListing[]> {
-  const live = await fetchLiveListings();
-  const liveTitles = new Set(live.map((l) => l.title.toLowerCase()));
-  const statics = getPublicListings().filter(
-    (l) => !liveTitles.has(l.title.toLowerCase()),
-  );
-  return [...live, ...statics];
+  return fetchLiveListings();
 }
 
 export async function getShopListing(

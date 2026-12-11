@@ -6,20 +6,17 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { aud } from "@/lib/types";
-import {
-  getPublicListings,
-  platformCta,
-} from "@/lib/public-listings";
+import { platformCta } from "@/lib/public-listings";
 import { getShopListing, getShopListings } from "@/lib/shop-feed";
 import { PhotoTile } from "@/components/shop/photo-tile";
 import { ProductCard, statusBadge } from "@/components/shop/product-card";
 
-/** Static entries are pre-rendered; live Workbench items render on
- *  demand and refresh within 5 minutes (same window as the feed). */
+/** Live Workbench items render on demand and refresh within 5 minutes
+ *  (same window as the feed). No static placeholder pages. */
 export const revalidate = 300;
 
 export function generateStaticParams() {
-  return getPublicListings().map((l) => ({ slug: l.slug }));
+  return [];
 }
 
 export default async function ShopItemPage({

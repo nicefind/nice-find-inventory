@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
-  getPublicListings,
   PUBLIC_CATEGORIES,
   PUBLIC_DECADES,
   type PublicListing,
@@ -60,10 +59,7 @@ export function ShopGrid({
   const [platform, setPlatform] = useState("All");
   const [availability, setAvailability] = useState<Availability>("all");
 
-  const listings = useMemo(
-    () => initialListings ?? getPublicListings(),
-    [initialListings],
-  );
+  const listings = useMemo(() => initialListings ?? [], [initialListings]);
   const categories = useMemo(
     () => ["All", ...PUBLIC_CATEGORIES.filter((c) => listings.some((l) => l.category === c))],
     [listings],
@@ -211,14 +207,25 @@ export function ShopGrid({
       {filtered.length === 0 ? (
         <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
           <SearchX className="size-8 text-muted-foreground" />
-          <p className="font-semibold">Nothing matches that search</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Try a different word, or clear the filters to see everything in the
-            shop.
-          </p>
-          <Button variant="outline" size="sm" onClick={clearFilters}>
-            Clear filters
-          </Button>
+          {listings.length === 0 ? (
+            <>
+              <p className="font-semibold">Nothing listed right now</p>
+              <p className="max-w-sm text-sm text-muted-foreground">
+                New finds land here as they’re listed. Check back soon.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">Nothing matches that search</p>
+              <p className="max-w-sm text-sm text-muted-foreground">
+                Try a different word, or clear the filters to see everything
+                in the shop.
+              </p>
+              <Button variant="outline" size="sm" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
