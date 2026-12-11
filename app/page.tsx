@@ -1122,15 +1122,6 @@ export default function Home() {
         : tab === "photos"
           ? "Photo library"
           : "Shoot";
-  const viewDescription = selected
-    ? selected.title
-    : tab === "dashboard"
-      ? `Sold ${aud(dashboard.totalSold)} of $50,000 · ${progressPct.toFixed(1)}% there`
-      : tab === "stock"
-        ? `${items.length} items · ${dashboard.listedCount} listed`
-        : tab === "photos"
-          ? `${library.length} photos · ${unusedLibraryCount} unused`
-          : "Shoot a batch, hand it over, approve, post";
 
   return (
     <SidebarProvider
@@ -1153,7 +1144,7 @@ export default function Home() {
         goalPct={progressPct}
       />
       <SidebarInset>
-        <SiteHeader title={viewTitle} description={viewDescription} onAdd={openAdd} onShoot={() => handleTabChange("shoot")} />
+        <SiteHeader title={viewTitle} onAdd={openAdd} onShoot={() => handleTabChange("shoot")} />
         <main className="flex flex-1 flex-col px-5 lg:px-8">
 
 
@@ -1906,8 +1897,8 @@ export default function Home() {
       ) : tab === "dashboard" ? (
         <section className="mt-6 grid gap-6">
           {/* Needs you — exceptions first. Only rows with something to do. */}
-          <Card>
-            <CardHeader className="pb-2">
+          <Card className="gap-3">
+            <CardHeader className="pb-0">
               <CardTitle>Needs you</CardTitle>
               <CardDescription>
                 {needsYou.length === 0
@@ -1917,10 +1908,7 @@ export default function Home() {
             </CardHeader>
             <CardContent className="grid gap-2 pt-0">
               {needsYou.length === 0 ? (
-                <div className="flex flex-wrap items-center gap-3 py-2">
-                  <p className="text-sm text-muted-foreground">
-                    Shoot the next batch and hand it over — review and posting queues will show up here.
-                  </p>
+                <div>
                   <Button onClick={() => handleTabChange("shoot")}>
                     <Camera /> New shoot
                   </Button>
@@ -1971,9 +1959,17 @@ export default function Home() {
               <CardDescription className="text-xs tracking-wide uppercase">
                 Sold towards the $50,000 goal
               </CardDescription>
-              <CardTitle className="text-3xl tabular-nums sm:text-4xl">
-                {aud(dashboard.totalSold)}
-              </CardTitle>
+              <button
+                type="button"
+                onClick={() => jumpToChip("sold")}
+                className="group w-fit text-left"
+                aria-label="View sold items"
+              >
+                <CardTitle className="flex items-center gap-2 text-3xl tabular-nums sm:text-4xl">
+                  {aud(dashboard.totalSold)}
+                  <ArrowRight className="size-5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                </CardTitle>
+              </button>
             </CardHeader>
             <CardContent className="grid gap-4 pt-0">
               <Progress value={progressPct} className="h-2.5" aria-label={`${progressPct.toFixed(1)}% of goal`} />
@@ -1987,23 +1983,23 @@ export default function Home() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4">
-                <div>
-                  <p className="text-xs text-muted-foreground">Sold this week</p>
+                <button type="button" onClick={() => jumpToChip("sold")} className="group text-left">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Sold this week <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">
                     {aud(dashboard.soldThisWeek)}
                     <span className="font-normal text-muted-foreground"> / {aud(WEEKLY_PACE)}</span>
                   </p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Listed value</p>
+                </button>
+                <button type="button" onClick={() => jumpToChip("listed")} className="group text-left">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Listed value <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">{aud(dashboard.totalListedValue)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Stock cost</p>
+                </button>
+                <button type="button" onClick={() => jumpToChip("all")} className="group text-left">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Stock cost <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">{aud(dashboard.totalStockCost)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Profit</p>
+                </button>
+                <button type="button" onClick={() => jumpToChip("sold")} className="group text-left">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Profit <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">
                     {aud(dashboard.profit)}
                     {dashboard.totalSold > 0 && (
@@ -2012,7 +2008,7 @@ export default function Home() {
                       </span>
                     )}
                   </p>
-                </div>
+                </button>
               </div>
             </CardContent>
           </Card>
@@ -2021,7 +2017,12 @@ export default function Home() {
           <div className="grid gap-6 lg:grid-cols-5">
             <Card className="lg:col-span-3">
               <CardHeader>
-                <CardTitle>Sales — last 6 months</CardTitle>
+                <button type="button" onClick={() => jumpToChip("sold")} className="group w-fit text-left">
+                  <CardTitle className="flex items-center gap-1.5">
+                    Sales — last 6 months
+                    <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                  </CardTitle>
+                </button>
                 <CardDescription>
                   Sold price by sold date.{dashboard.totalSold === 0 ? " The bars fill in as sales land." : ""}
                 </CardDescription>
@@ -2047,7 +2048,12 @@ export default function Home() {
 
             <Card className="lg:col-span-2">
               <CardHeader>
-                <CardTitle>Recently sold</CardTitle>
+                <button type="button" onClick={() => jumpToChip("sold")} className="group w-fit text-left">
+                  <CardTitle className="flex items-center gap-1.5">
+                    Recently sold
+                    <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                  </CardTitle>
+                </button>
                 <CardDescription>Latest sales, most recent first.</CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
