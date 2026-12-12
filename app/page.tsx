@@ -938,6 +938,7 @@ export default function Home() {
 
   function handleTabChange(v: string | null) {
     if (!v) return;
+    window.scrollTo({ top: 0 });
     if (v === "stock") {
       setTab("stock");
       setSelectedId(null);
@@ -2004,23 +2005,22 @@ export default function Home() {
                 {dashboard.recentSold.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No sales recorded yet.</p>
                 ) : (
-                  <Table>
-                    <TableBody>
-                      {dashboard.recentSold.map((item) => (
-                        <TableRow
-                          key={item.id}
-                          className="cursor-pointer"
-                          onClick={() => openItem(item.id)}
-                        >
-                          <TableCell className="max-w-0 truncate font-medium">{item.title}</TableCell>
-                          <TableCell className="text-right tabular-nums">{aud(item.soldPrice)}</TableCell>
-                          <TableCell className="text-right text-muted-foreground tabular-nums">
-                            {aud(realisedProfit(item))} profit
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                  <div className="grid">
+                    {dashboard.recentSold.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => openItem(item.id)}
+                        className="flex min-w-0 items-baseline gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-muted/40"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
+                        <span className="shrink-0 text-sm tabular-nums">{aud(item.soldPrice)}</span>
+                        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                          {aud(realisedProfit(item))} profit
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -2296,7 +2296,7 @@ export default function Home() {
                         {item.status === "Sold" ? aud(item.soldPrice) : aud(item.askingPrice)}
                       </span>
                       <span className="text-muted-foreground tabular-nums">
-                        {" "}· paid {aud(item.cost)}
+                        {item.cost > 0 ? ` · paid ${aud(item.cost)}` : ""}
                         {listedDays !== null && item.status === "Listed" ? ` · ${listedDays}d listed` : ""}
                       </span>
                     </p>

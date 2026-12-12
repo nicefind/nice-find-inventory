@@ -599,7 +599,138 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
       {/* ---------- Review ---------- */}
       {stage === "review" && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+        <div className="grid gap-4">
+          {/* Guided check — what to look at, in order, and what's left. */}
+          <Card className="gap-3">
+            <CardHeader className="pb-0">
+              <CardTitle className="text-base">
+                Check this item — {selected.title || "untitled item"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1 pt-0">
+              {[
+                {
+                  n: 1,
+                  label: "Bundling",
+                  detail: needsGroupingCall(selected)
+                    ? "Agent wasn't sure these photos are one item — confirm below"
+                    : `${selected.photoIds.length} photos, one item`,
+                  done: !needsGroupingCall(selected),
+                  action: null as null | (() => void),
+                  actionLabel: "",
+                },
+                {
+                  n: 2,
+                  label: "Photos cleaned",
+                  detail:
+                    selected.photoIds.filter((pid) => selected.cleanedUrls[pid]).length > 0
+                      ? `${selected.photoIds.filter((pid) => selected.cleanedUrls[pid]).length} of ${selected.photoIds.length} cleaned — check before/after`
+                      : "None cleaned yet — crop + white balance",
+                  done:
+                    selected.photoIds.length > 0 &&
+                    selected.photoIds.every((pid) => selected.cleanedUrls[pid]),
+                  action: () => onStage("identify"),
+                  actionLabel: "Check photos",
+                },
+                {
+                  n: 3,
+                  label: "Identification",
+                  detail: [selected.title, selected.category, selected.condition]
+                    .filter(Boolean)
+                    .join(" · ") || "Not identified yet",
+                  done: Boolean(selected.title.trim() && selected.category && selected.condition.trim()),
+                  action: () => onStage("identify"),
+                  actionLabel: "Check ID",
+                },
+                {
+                  n: 4,
+                  label: "Price",
+                  detail:
+                    selected.price > 0
+                      ? `${aud(selected.price)}${selected.lowestAccept > 0 ? ` · lowest accept ${aud(selected.lowestAccept)}` : ""}`
+                      : "No price set",
+                  done: selected.price > 0,
+                  action: () => onStage("price"),
+                  actionLabel: "Check price",
+                },
+                {
+                  n: 5,
+                  label: "Listing copy",
+                  detail:
+                    selected.masterDescription.trim().length > 20
+                      ? "Description written — platform versions below"
+                      : "No description yet",
+                  done: selected.masterDescription.trim().length > 20,
+                  action: null,
+                  actionLabel: "",
+                },
+              ].map((step) => (
+                <div
+                  key={step.n}
+                  className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 last:border-b-0"
+                >
+                  <span
+                    className={cn(
+                      "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                      step.done
+                        ? "bg-emerald-600 text-white"
+                        : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+                    )}
+                  >
+                    {step.done ? <Check className="size-3.5" /> : step.n}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{step.label}</span>
+                    <span className="block truncate text-xs text-muted-foreground" title={step.detail}>
+                      {step.detail}
+                    </span>
+                  </span>
+                  {step.action && (
+                    <Button variant="outline" size="sm" onClick={step.action}>
+                      {step.actionLabel}
+                    </Button>
+                  )}
+                </div>
+              ))}
+              <p className="pt-1 text-xs text-muted-foreground">
+                {isReady(selected)
+                  ? "All checks pass — approve on the right and it lands in Stock, ready to post."
+                  : `Still needed before approval: ${checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}.`}
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Item queue — tap any item; dots show where each one stands. */}
+          <div className="flex flex-wrap gap-1.5" aria-label="Items in this batch">
+            {items.map((it, i) => (
+              <Button
+                key={it.id}
+                size="sm"
+                variant={it.id === selected.id ? "default" : "outline"}
+                onClick={() => onSelect(it.id)}
+                title={it.title || `Item ${i + 1}`}
+              >
+                <span
+                  className={cn(
+                    "size-2 rounded-full",
+                    it.approved
+                      ? "bg-emerald-500"
+                      : needsGroupingCall(it)
+                        ? "bg-amber-500"
+                        : isReady(it)
+                          ? "bg-sky-500"
+                          : "bg-muted-foreground/40",
+                  )}
+                />
+                {i + 1}
+                {it.approved ? " · approved" : needsGroupingCall(it) ? " · your call" : isReady(it) ? " · ready" : ""}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {stage === "review" && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Write &amp; review — {selected.title || "untitled item"}</CardTitle>
@@ -769,7 +900,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
           <Card className="h-fit lg:sticky lg:top-20">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Readiness checklist</CardTitle>
+              <CardTitle className="text-base">Ready to approve?</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-2">
               {checks.map((c) => (
@@ -783,11 +914,16 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               ))}
               <div className="mt-2 grid gap-2">
                 <Button
-                  disabled={!isReady(selected)}
+                  disabled={!isReady(selected) || selected.approved}
                   onClick={() => void approveItem(selected)}
                 >
-                  <BadgeCheck /> Approve &amp; create in Stock
+                  <BadgeCheck /> {selected.approved ? "Approved — in Stock" : "Approve & create in Stock"}
                 </Button>
+                {!isReady(selected) && (
+                  <p className="text-xs text-muted-foreground">
+                    Waiting on: {checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}.
+                  </p>
+                )}
                 <Button variant="outline" onClick={() => onStage("price")}>Back to price</Button>
                 <Button variant="outline" onClick={() => onStage("publish")}>
                   Go to publish <ArrowRight />
