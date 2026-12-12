@@ -363,11 +363,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             </Button>
           )}
         </div>
-        <Progress value={(items.filter((i) => i.approved).length / Math.max(items.length, 1)) * 100} />
+        <Progress className="[&_[data-slot=progress-track]]:h-1" value={(items.filter((i) => i.approved).length / Math.max(items.length, 1)) * 100} />
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
+        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
           {/* Photos — the evidence, always visible. */}
-          <div className="grid gap-3 lg:sticky lg:top-20">
+          <div className="grid min-w-0 gap-3 lg:sticky lg:top-20">
             <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
               {selected.photoIds.length > 0 ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -457,7 +457,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {!needsGroupingCall(selected) ? <Check className="size-3.5" /> : "1"}
                 </span>
-                Is this one item?
+                1 · Is this one item?
               </h3>
               {needsGroupingCall(selected) ? (
                 <div className="flex flex-wrap gap-2">
@@ -524,7 +524,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.title.trim() && selected.category && selected.condition.trim() ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.title.trim() && selected.category && selected.condition.trim() ? <Check className="size-3.5" /> : "2"}
                 </span>
-                What is it?
+                2 · What is it?
                 {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
               </h3>
               {selected.ai.alternatives.length > 0 && (
@@ -603,7 +603,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.price > 0 ? <Check className="size-3.5" /> : "3"}
                 </span>
-                Price
+                3 · Price
               </h3>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
@@ -642,7 +642,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.masterDescription.trim().length > 20 ? <Check className="size-3.5" /> : "4"}
                 </span>
-                Listing copy
+                4 · Listing copy
               </h3>
               <Textarea
                 id="master-desc"
