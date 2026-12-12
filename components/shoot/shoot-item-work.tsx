@@ -342,6 +342,10 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                           : "bg-muted-foreground/40",
                   )}
                 />
+                {it.photoIds[0] && photoById.get(it.photoIds[0]) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photoById.get(it.photoIds[0])!.url} alt="" className="size-6 rounded object-cover" />
+                ) : null}
                 {i + 1}
               </Button>
             ))}
@@ -368,7 +372,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
           {/* Photos — the evidence, always visible. */}
           <div className="grid min-w-0 gap-3 lg:sticky lg:top-20">
-            <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
+            <div className="flex aspect-[4/3] max-h-[52vh] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
               {selected.photoIds.length > 0 ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

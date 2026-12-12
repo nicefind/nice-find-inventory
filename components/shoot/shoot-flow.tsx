@@ -903,7 +903,20 @@ export function ShootFlow(props: ShootFlowProps) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="shoot-upload">Add photos to this batch</Label>
-              <Input
+              <label
+                htmlFor="shoot-upload"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void handleBatchFiles(e.dataTransfer.files);
+                }}
+                className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed px-4 py-8 text-center transition-colors hover:bg-muted/50"
+              >
+                <Camera className="size-7 text-muted-foreground" />
+                <span className="text-sm font-medium">Tap to add photos, or drop them here</span>
+                <span className="text-xs text-muted-foreground">Shoot on white · hero bundle shot first</span>
+              </label>
+              <Input className="sr-only"
                 ref={fileRef}
                 id="shoot-upload"
                 type="file"
@@ -954,6 +967,15 @@ export function ShootFlow(props: ShootFlowProps) {
       {/* ---------- Stage 2: Bundle ---------- */}
       {stage === "group" ? (
         <div className="mt-4 grid gap-4">
+          {batchItems.length === 0 && unassignedIds.length === 0 && (
+            <Card className="border-dashed">
+              <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+                <Camera className="size-8 text-muted-foreground" />
+                <p className="font-medium">No photos to bundle yet</p>
+                <Button onClick={() => setStageFor("upload")}>Add photos first</Button>
+              </CardContent>
+            </Card>
+          )}
           {unassignedIds.length > 0 && (
             <Card>
               <CardHeader className="pb-2">

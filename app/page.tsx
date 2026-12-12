@@ -937,9 +937,17 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Hash routing: refresh keeps your place, tabs are linkable.
+  useEffect(() => {
+    const h = window.location.hash.replace("#", "");
+    if (["dashboard", "shoot", "stock", "photos"].includes(h)) setTab(h as typeof tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function handleTabChange(v: string | null) {
     if (!v) return;
     window.scrollTo({ top: 0 });
+    window.history.replaceState(null, "", `#${v}`);
     if (v === "stock") {
       setTab("stock");
       setSelectedId(null);
@@ -1918,13 +1926,13 @@ export default function Home() {
               </button>
             </CardHeader>
             <CardContent className="grid gap-4 pt-0">
-              <Progress value={progressPct} className="h-2.5" aria-label={`${progressPct.toFixed(1)}% of goal`} />
+              <Progress value={progressPct} className="h-2.5 [&_[data-slot=progress-indicator]]:bg-brand" aria-label={`${progressPct.toFixed(1)}% of goal`} />
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span className="font-medium">{progressPct.toFixed(1)}% there</span>
                 <span className="text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</span>
                 <span className="text-muted-foreground">
                   {dashboard.weeksToGo > 0
-                    ? `about ${dashboard.weeksToGo} weeks at the ${aud(WEEKLY_PACE)} / week pace`
+                    ? `target ${aud(WEEKLY_PACE)} / week · ${dashboard.weeksToGo} weeks to go at that pace`
                     : "Goal reached"}
                 </span>
               </div>
@@ -2314,7 +2322,7 @@ export default function Home() {
                                 soldOn ? "bg-brand" : live ? "bg-emerald-500" : "bg-muted-foreground/30",
                               )}
                             />
-                            {platform === "Marketplace" ? "Market" : platform}
+                            {platform}
                           </span>
                         );
                       })}

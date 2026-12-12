@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { aud, type Item, type LibraryPhoto } from "@/lib/types";
 import {
   ITEM_WORK_LABEL,
@@ -43,7 +44,8 @@ interface ShootPublishProps {
   onBatchUpdate: (patch: Partial<ShootBatch>) => void;
 }
 
-const PLATFORMS: ShootPlatform[] = ["eBay", "Marketplace", "Depop", "Vinted"];
+const PLATFORMS: ShootPlatform[] = ["eBay", "Marketplace", "Depop"];
+const PHOTO_LIMITS: Record<string, number> = { eBay: 24, Marketplace: 10, Depop: 4 };
 
 function cellBadge(status: string) {
   switch (status) {
@@ -66,6 +68,9 @@ function cellBadge(status: string) {
 export function ShootPublish(props: ShootPublishProps) {
   const { batch, items, photoById, stockItems, onUpdate, onStage, onSendEbayDraft, onPublishEbay, onLog, onBatchUpdate } = props;
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<ShootPlatform>("eBay");
+  const [urlDraft, setUrlDraft] = useState("");
 
   const approved = items.filter((i) => i.approved);
   const blocked = items.filter((i) => !i.approved);
@@ -106,11 +111,21 @@ export function ShootPublish(props: ShootPublishProps) {
     onLog(`Published “${item.title}” on eBay`, "you");
   }
 
-  function markListed(item: ShootItem, platform: ShootPlatform) {
+  function markListed(item: ShootItem, platform: ShootPlatform, url = "") {
     onUpdate(item.id, {
-      platforms: { ...item.platforms, [platform]: { status: "listed", url: "", error: "", updatedAt: new Date().toISOString() } },
+      platforms: { ...item.platforms, [platform]: { status: "listed", url, error: "", updatedAt: new Date().toISOString() } },
       workStatus: "done",
     });
+    const stock = linked(item);
+    if (stock && platform !== "Vinted") {
+      props.patchItem(stock.id, {
+        status: "Listed",
+        platforms: {
+          ...stock.platforms,
+          [platform]: { status: "Listed", listedDate: new Date().toISOString().slice(0, 10), url },
+        },
+      });
+    }
     onLog(`Marked “${item.title}” as listed on ${platform}`, "you");
     toast.success(`Marked as listed on ${platform}`);
   }
@@ -129,136 +144,121 @@ export function ShootPublish(props: ShootPublishProps) {
   }
 
   const allPosted = approved.length > 0 && approved.every((i) => i.workStatus === "done");
+  const selected = approved.find((i) => i.id === selectedId) || approved[0] || null;
+  const selectedIdx = selected ? approved.indexOf(selected) : -1;
+  const postingsDone = approved.reduce(
+    (n, i) => n + PLATFORMS.filter((pl) => i.platforms[pl].status === "listed" || i.platforms[pl].status === "published").length,
+    0,
+  );
+  const copyFor = (item: ShootItem, pl: ShootPlatform) => item.copy[pl] || item.masterDescription || "";
+  const doCopy = (label: string, text: string) =>
+    void copyText(text).then((ok) => ok && toast.success(`${label} copied`));
 
   return (
-    <div className="mt-4 grid gap-4">
+    <div className="mt-4 grid min-w-0 gap-4">
       {blocked.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Not ready to publish ({blocked.length})</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2">
-            {blocked.map((it) => (
-              <p key={it.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">{it.title || "Untitled item"}</span>
-                {needsGroupingCall(it) ? (
-                  <Badge variant="destructive">Needs your call — bundling unclear</Badge>
-                ) : (
-                  <Badge variant="outline">{ITEM_WORK_LABEL[it.workStatus]}</Badge>
-                )}
-              </p>
-            ))}
-          </CardContent>
-        </Card>
+        <p className="text-sm text-muted-foreground">
+          {blocked.length} item{blocked.length === 1 ? "" : "s"} not approved yet —{" "}
+          <button type="button" className="font-medium text-brand hover:underline" onClick={() => onStage("review")}>
+            back to Review
+          </button>
+        </p>
       )}
-
       {approved.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Nothing approved yet.
-          </CardContent>
-        </Card>
-      ) : (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Platform matrix — {approved.length} approved item{approved.length === 1 ? "" : "s"}</CardTitle>
-          </CardHeader>
-          <CardContent className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Item</TableHead>
-                  <TableHead>Price</TableHead>
-                  {PLATFORMS.map((p) => (
-                    <TableHead key={p}>{p}</TableHead>
-                  ))}
-                  <TableHead>Export pack</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {approved.map((it) => {
-                  const stock = linked(it);
-                  const ebay = ebayStatus(it);
-                  return (
-                    <TableRow key={it.id}>
-                      <TableCell className="max-w-48">
-                        <span className="block font-medium">{it.title}</span>
-                        <span className="flex flex-wrap gap-1">
-                          <span className="text-xs text-muted-foreground">{ITEM_WORK_LABEL[it.workStatus]}</span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="tabular-nums">{aud(it.price)}</TableCell>
-                      <TableCell>
-                        <div className="grid gap-1.5">
-                          {cellBadge(ebay)}
-                          {stock?.platforms.eBay.url && (
-                            <a href={stock.platforms.eBay.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-brand hover:underline">
-                              View live <ExternalLink className="size-3" />
-                            </a>
-                          )}
-                          {ebay === "not-started" || ebay === "ready" ? (
-                            <Button size="sm" variant="outline" disabled={busyId === it.id || !stock} onClick={() => void sendDraft(it)}>
-                              Send draft
-                            </Button>
-                          ) : ebay === "draft-sent" ? (
-                            <Button size="sm" disabled={busyId === it.id} onClick={() => publish(it)}>
-                              Publish
-                            </Button>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="grid gap-1.5">
-                          {cellBadge(it.platforms.Marketplace.status)}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              void copyText(it.copy.Marketplace || "").then((ok) => ok && toast.success("Marketplace copy copied"));
-                            }}
-                          >
-                            <ClipboardCopy /> Copy
-                          </Button>
-                          {it.platforms.Marketplace.status !== "listed" && (
-                            <Button size="sm" variant="ghost" onClick={() => markListed(it, "Marketplace")}>
-                              <Check /> Mark listed
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                      {(["Depop", "Vinted"] as const).map((p) => (
-                        <TableCell key={p}>
-                          <div className="grid gap-1.5">
-                            {cellBadge(it.platforms[p].status)}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                void copyText(it.copy[p] || "").then((ok) => ok && toast.success(`${p} copy copied`));
-                              }}
-                            >
-                              <ClipboardCopy /> Copy
-                            </Button>
-                            {it.platforms[p].status !== "listed" && (
-                              <Button size="sm" variant="ghost" onClick={() => markListed(it, p)}>
-                                <Check /> Mark listed
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      ))}
-                      <TableCell>
-                        <Button size="sm" variant="outline" onClick={() => downloadPack(it)}>
-                          <Download /> Pack (.md)
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">Nothing approved yet.</CardContent></Card>
+      ) : selected && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-medium">
+              Item {selectedIdx + 1} of {approved.length} · {postingsDone} of {approved.length * PLATFORMS.length} postings done
+            </p>
+            <span className="ml-auto flex gap-1.5">
+              {approved.map((it, i) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  aria-label={`Publish item ${i + 1}: ${it.title}`}
+                  onClick={() => { setSelectedId(it.id); setUrlDraft(""); }}
+                  className={cn("flex size-9 items-center justify-center rounded-full border text-xs font-semibold",
+                    it.id === selected.id ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {it.workStatus === "done" ? <Check className="size-4" /> : i + 1}
+                </button>
+              ))}
+            </span>
+          </div>
+
+          <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+            <div className="grid min-w-0 content-start gap-3">
+              <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
+                {photoUrls(selected)[0] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photoUrls(selected)[0]} alt={selected.title} className="h-full w-full object-contain p-2" />
+                ) : <span className="text-sm text-neutral-400">No photo</span>}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {photoUrls(selected).length} photos · {platform} takes {PHOTO_LIMITS[platform]}
+                {platform === "Depop" ? " from the phone app, hero first" : ""}
+              </p>
+            </div>
+
+            <section className="grid min-w-0 content-start gap-4 rounded-2xl p-5 ring-1 ring-foreground/10">
+              <div className="min-w-0">
+                <h3 className="font-semibold break-words">{selected.title}</h3>
+                <p className="text-sm text-muted-foreground">{aud(selected.price)} asking</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Platform">
+                {PLATFORMS.map((pl) => (
+                  <button
+                    key={pl}
+                    type="button"
+                    role="tab"
+                    aria-selected={platform === pl}
+                    onClick={() => setPlatform(pl)}
+                    className={cn("inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium",
+                      platform === pl ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+                  >
+                    <span className={cn("size-2 rounded-full",
+                      selected.platforms[pl].status === "listed" || selected.platforms[pl].status === "published" ? "bg-emerald-500" : "bg-neutral-300")} />
+                    {pl}
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-2">
+                <Button variant="outline" className="justify-start" onClick={() => doCopy("Title", selected.title)}>
+                  <ClipboardCopy /> Copy title
+                </Button>
+                <Button variant="outline" className="justify-start" onClick={() => doCopy("Price", String(selected.price))}>
+                  <ClipboardCopy /> Copy price — {aud(selected.price)}
+                </Button>
+                <Button variant="outline" className="justify-start" disabled={!copyFor(selected, platform)}
+                  onClick={() => doCopy(`${platform} description`, copyFor(selected, platform))}>
+                  <ClipboardCopy /> Copy {platform} description
+                </Button>
+                {!copyFor(selected, platform) && (
+                  <p className="text-xs text-muted-foreground">No {platform} copy yet — generate it in Review, card 4.</p>
+                )}
+              </div>
+              <div className="grid gap-1.5 border-t pt-4">
+                <Label htmlFor="listing-url">Listing URL (optional)</Label>
+                <Input id="listing-url" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)}
+                  placeholder="Paste after posting — shows in the public shop" />
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <Button disabled={selected.platforms[platform].status === "listed"}
+                    onClick={() => markListed(selected, platform, urlDraft.trim())}>
+                    <Check /> {selected.platforms[platform].status === "listed" ? `Listed on ${platform}` : `Mark listed on ${platform}`}
+                  </Button>
+                  <Button variant="ghost" onClick={() => downloadPack(selected)}>
+                    <Download /> Pack (.md)
+                  </Button>
+                </div>
+                {!linked(selected) && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">Not in Stock yet — approve it in Review to create the Stock item.</p>
+                )}
+              </div>
+            </section>
+          </div>
+        </>
       )}
 
       <div className="flex flex-wrap gap-2">
@@ -275,6 +275,9 @@ export function ShootPublish(props: ShootPublishProps) {
         >
           <Check /> Mark batch done
         </Button>
+        {!allPosted && approved.length > 0 && (
+          <p className="self-center text-xs text-muted-foreground">Mark each item listed on at least one platform to finish the batch.</p>
+        )}
       </div>
     </div>
   );
