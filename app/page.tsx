@@ -361,6 +361,7 @@ export default function Home() {
   const [tab, setTab] = useState<"stock" | "photos" | "dashboard" | "shoot">("dashboard");
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
   const [libraryMissing, setLibraryMissing] = useState(false);
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "unused" | "used">("all");
   const [uploadingLibrary, setUploadingLibrary] = useState(false);
   const [showLibraryPicker, setShowLibraryPicker] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -2247,10 +2248,25 @@ export default function Home() {
             uploading={uploadingLibrary}
             onFiles={handleLibraryFiles}
           />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {library.length} photo{library.length === 1 ? "" : "s"} in the library · {unusedLibraryCount} not
-            yet used on an item
-          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {(
+              [
+                ["all", `All (${library.length})`],
+                ["unused", `Not used yet (${unusedLibraryCount})`],
+                ["used", `Used (${library.length - unusedLibraryCount})`],
+              ] as const
+            ).map(([id, label]) => (
+              <Button
+                key={id}
+                variant={libraryFilter === id ? "default" : "outline"}
+                size="sm"
+                className="rounded-full"
+                onClick={() => setLibraryFilter(id)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           {loaded && library.length === 0 && !uploadingLibrary && (
             <Card className="mt-4 border-dashed">
               <CardContent className="py-10 text-center text-sm text-muted-foreground">
@@ -2260,30 +2276,45 @@ export default function Home() {
             </Card>
           )}
           <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
-            {library.map((p) => {
-              const used = usedPhotoUrls.has(p.url);
-              return (
-                <span key={p.id} className="relative overflow-hidden rounded-lg border">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
-                  {used && (
-                    <Badge variant="secondary" className="absolute top-1 right-1">
-                      Used
-                    </Badge>
-                  )}
-                  <Button
-                    variant="destructive"
-                    size="icon-sm"
-                    className="absolute right-1 bottom-1"
-                    onClick={() => deleteLibraryPhoto(p)}
-                    title="Remove from library"
-                    aria-label="Remove photo from library"
-                  >
-                    <X />
-                  </Button>
-                </span>
-              );
-            })}
+            {library
+              .filter((p) =>
+                libraryFilter === "all"
+                  ? true
+                  : libraryFilter === "used"
+                    ? usedPhotoUrls.has(p.url)
+                    : !usedPhotoUrls.has(p.url),
+              )
+              .map((p) => {
+                const owner = items.find((i) => i.photos.includes(p.url));
+                return (
+                  <span key={p.id} className="group relative overflow-hidden rounded-lg border">
+                    <a href={p.url} target="_blank" rel="noreferrer" aria-label="View photo full size">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
+                    </a>
+                    {owner && (
+                      <button
+                        type="button"
+                        onClick={() => openItem(owner.id)}
+                        title={owner.title}
+                        className="absolute right-1 bottom-1 left-1 truncate rounded-md bg-black/65 px-1.5 py-1 text-left text-[11px] font-medium text-white"
+                      >
+                        {owner.title}
+                      </button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="absolute top-1 right-1 size-7 rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-70 hover:bg-black/70 hover:text-white"
+                      onClick={() => deleteLibraryPhoto(p)}
+                      title="Remove from library"
+                      aria-label="Remove photo from library"
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </span>
+                );
+              })}
           </div>
         </section>
       ) : tab === "shoot" ? (
