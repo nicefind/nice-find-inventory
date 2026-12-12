@@ -72,21 +72,10 @@ export default async function ShopItemPage({
 
         {/* Buy box */}
         <div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span>{listing.category}</span>
-            <span aria-hidden="true">·</span>
-            <span>{listing.era}</span>
-            {listing.brand && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{listing.brand}</span>
-              </>
-            )}
-          </div>
+          <p className="text-sm text-muted-foreground">{listing.category}</p>
           <h1 className="mt-2 text-3xl leading-tight font-bold tracking-tight sm:text-4xl">
             {listing.title}
           </h1>
-          <p className="mt-3 text-lg text-muted-foreground">{listing.tagline}</p>
           <p className="mt-6 text-3xl font-bold">
             {aud(listing.price)}
             <span className="ml-1 text-base font-normal text-muted-foreground">AUD</span>
@@ -116,7 +105,7 @@ export default async function ShopItemPage({
                   rel="noopener noreferrer"
                   className={buttonVariants({
                     size: "lg",
-                    className: "h-12 w-full sm:w-auto sm:px-8",
+                    className: "h-12 w-full",
                   })}
                 >
                   {platformCta(listing.platform)}
@@ -126,7 +115,7 @@ export default async function ShopItemPage({
             )}
             {!sold && !comingSoon && (
               <p className="mt-3 text-sm text-muted-foreground">
-                Checkout and buyer protection on {listing.platform}.
+                Postage calculated at checkout. Buyer protection on {listing.platform}.
               </p>
             )}
           </div>
@@ -139,38 +128,10 @@ export default async function ShopItemPage({
               <dd className="mt-0.5 font-medium">{listing.condition}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Era</dt>
-              <dd className="mt-0.5 font-medium">{listing.era}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Category</dt>
-              <dd className="mt-0.5 font-medium">{listing.category}</dd>
-            </div>
-            <div>
               <dt className="text-muted-foreground">Delivery</dt>
               <dd className="mt-0.5 flex items-center gap-1 font-medium">
                 <MapPin className="size-3.5 text-muted-foreground" />
                 {listing.pickup}
-              </dd>
-            </div>
-            {listing.listedDate && (
-              <div>
-                <dt className="text-muted-foreground">Listed</dt>
-                <dd className="mt-0.5 flex items-center gap-1 font-medium">
-                  <Calendar className="size-3.5 text-muted-foreground" />
-                  {new Date(`${listing.listedDate}T00:00:00`).toLocaleDateString("en-AU", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt className="text-muted-foreground">Platform</dt>
-              <dd className="mt-0.5 flex items-center gap-1 font-medium">
-                <Tag className="size-3.5 text-muted-foreground" />
-                {listing.platform ?? "Not listed yet"}
               </dd>
             </div>
           </dl>
@@ -184,7 +145,7 @@ export default async function ShopItemPage({
           <p className="mt-3 leading-relaxed text-muted-foreground">{listing.description}</p>
         </div>
         <div>
-          <h2 className="text-xl font-bold tracking-tight">What&apos;s included</h2>
+          <h2 className="text-xl font-bold tracking-tight">Details</h2>
           <ul className="mt-3 space-y-2">
             {listing.details.map((detail) => (
               <li key={detail} className="flex gap-2 text-sm text-muted-foreground">

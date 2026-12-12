@@ -43,8 +43,11 @@ export function ProductCard({ listing }: { listing: PublicListing }) {
       </Link>
       <CardContent className="flex flex-1 flex-col gap-1 px-5 pt-4 pb-5">
         <Link href={`/shop/${listing.slug}`} className="hover:underline">
-          <h3 className="text-base leading-snug font-semibold">{listing.title}</h3>
+          <h3 className="line-clamp-2 min-h-11 text-base leading-snug font-medium">{listing.title}</h3>
         </Link>
+        <p className="text-xs text-muted-foreground">
+          {[listing.condition, listing.platform ? `on ${listing.platform}` : ""].filter(Boolean).join(" · ")}
+        </p>
         <div className="mt-auto flex items-end justify-between gap-3 pt-2">
           <p className="text-lg font-bold">
             {aud(listing.price)}

@@ -22,14 +22,10 @@ export function ShopHeader() {
             </span>
           </span>
         </Link>
-        <div className="ml-auto flex items-center gap-2">
-          <Link
-            href="/login"
-            className="hidden rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block"
-          >
-            Staff sign in
-          </Link>
-        </div>
+        <nav className="ml-auto flex items-center gap-5 text-sm font-medium">
+          <Link href="/shop" className="hover:underline">Shop</Link>
+          <a href="https://www.instagram.com/nicefind.curio" target="_blank" rel="noreferrer" className="hover:underline">Instagram</a>
+        </nav>
       </div>
     </header>
   );

@@ -68,10 +68,10 @@ export function ShopGrid({
   }, []);
 
   const listings = useMemo(() => initialListings ?? [], [initialListings]);
-  // All nine categories always show in the shop filter (Mitch, 12 Dec
-  // 2026) — the public site carries the full category system even when
-  // a category has nothing listed yet.
-  const categories = useMemo(() => ["All", ...PUBLIC_CATEGORIES], []);
+  const categories = useMemo(
+    () => ["All", ...PUBLIC_CATEGORIES.filter((c) => listings.some((l) => l.category === c))],
+    [listings],
+  );
   const decades = useMemo(
     () => ["All", ...PUBLIC_DECADES.filter((d) => listings.some((l) => l.decade === d))],
     [listings],
@@ -238,7 +238,7 @@ export function ShopGrid({
           )}
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className={filtered.length <= 4 ? "mx-auto mt-6 grid max-w-3xl grid-cols-1 gap-5 sm:grid-cols-2" : "mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"}>
           {filtered.map((listing: PublicListing) => (
             <ProductCard key={listing.slug} listing={listing} />
           ))}

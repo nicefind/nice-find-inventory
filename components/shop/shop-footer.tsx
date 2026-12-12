@@ -14,6 +14,9 @@ export function ShopFooter() {
           <Link href="/shop?category=Toys%20%26%20Figures" className="hover:text-foreground hover:underline">
             Toys
           </Link>
+          <Link href="/login" className="hover:text-foreground hover:underline">
+            Staff
+          </Link>
           <a
             href="https://www.instagram.com/nicefind.curio"
             target="_blank"
