@@ -2290,7 +2290,7 @@ export default function Home() {
                     )}
                   </div>
                   <CardContent className="grid gap-1.5 px-4 pt-4 pb-4">
-                    <h3 className="line-clamp-2 leading-snug font-semibold">{item.title}</h3>
+                    <h3 className="line-clamp-2 min-h-10 leading-snug font-semibold">{item.title}</h3>
                     <p className="text-sm">
                       <span className="font-semibold tabular-nums">
                         {item.status === "Sold" ? aud(item.soldPrice) : aud(item.askingPrice)}

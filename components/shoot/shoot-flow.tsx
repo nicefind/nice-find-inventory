@@ -50,7 +50,6 @@ import { resizeImageFile } from "@/lib/images";
 import { newLibraryId, type Item, type LibraryPhoto } from "@/lib/types";
 import {
   BATCH_STATUS_LABEL,
-  BATCH_STATUS_STEPS,
   applyAiDraft,
   batchProgress,
   canHandOver,
@@ -630,29 +629,69 @@ export function ShootFlow(props: ShootFlowProps) {
             </CardContent>
           </Card>
         ) : (
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+          <div className="mt-6 grid max-w-5xl gap-4 sm:grid-cols-2 sm:gap-5">
             {batches.map((b) => {
               const p = batchProgress(b.id, shootItems);
+              const covers = b.photoIds.slice(0, 4);
               return (
-                <Card key={b.id} className="flex flex-col">
+                <Card
+                  key={b.id}
+                  className="flex cursor-pointer flex-col overflow-hidden p-0 transition-shadow hover:shadow-md"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open batch ${b.name}`}
+                  onClick={() => openBatch(b)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openBatch(b);
+                    }
+                  }}
+                >
+                  <div className="grid grid-cols-4 gap-0.5 bg-white">
+                    {covers.length > 0 ? (
+                      covers.map((pid) => {
+                        const photo = photoById.get(pid);
+                        return photo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img key={pid} src={photo.url} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+                        ) : (
+                          <span key={pid} className="aspect-square w-full bg-muted" />
+                        );
+                      })
+                    ) : (
+                      <span className="col-span-4 flex aspect-[4/1] items-center justify-center text-neutral-300">
+                        <Camera className="size-8" />
+                      </span>
+                    )}
+                  </div>
                   <CardHeader className="pb-2">
-                    <CardTitle className="text-base">{b.name}</CardTitle>
-                    <CardDescription>
-                      {b.shootDate} · {p.total} item{p.total === 1 ? "" : "s"} · {p.approved} approved
-                    </CardDescription>
-                    <div className="mt-2">
-                      <Badge variant={b.status === "ready" ? "default" : b.status === "done" ? "default" : "secondary"}>
+                    <div className="flex items-start justify-between gap-2">
+                      <CardTitle className="text-base">{b.name}</CardTitle>
+                      <Badge variant={b.status === "ready" || b.status === "done" ? "default" : "secondary"}>
                         {BATCH_STATUS_LABEL[b.status]}
                       </Badge>
                     </div>
+                    <CardDescription>
+                      {b.shootDate} · {b.photoIds.length} photos · {p.total} item{p.total === 1 ? "" : "s"} · {p.approved} approved
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-1 flex-col gap-3">
-                    <Progress value={p.total ? (p.approved / p.total) * 100 : 0} className="h-2" />
-                    <div className="mt-auto flex gap-2">
-                      <Button size="sm" onClick={() => openBatch(b)}>
-                        Open batch <ArrowRight />
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => deleteBatch(b)} aria-label={`Delete batch ${b.name}`}>
+                    <Progress value={p.total ? (p.approved / p.total) * 100 : 0} />
+                    <div className="mt-auto flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 text-sm font-medium">
+                        Open batch <ArrowRight className="size-4" />
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteBatch(b);
+                        }}
+                        aria-label={`Delete batch ${b.name}`}
+                      >
                         <Trash2 />
                       </Button>
                     </div>
@@ -722,9 +761,14 @@ export function ShootFlow(props: ShootFlowProps) {
         </Button>
         <div className="min-w-0">
           <h2 className="truncate text-xl font-semibold tracking-tight">{activeBatch.name}</h2>
-          <p className="text-sm text-muted-foreground">
-            {activeBatch.shootDate} · {progress?.total ?? 0} items · {progress?.approved ?? 0} approved ·{" "}
-            {progress?.published ?? 0} published
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <Badge variant={activeBatch.status === "ready" || activeBatch.status === "done" ? "default" : "secondary"}>
+              {BATCH_STATUS_LABEL[activeBatch.status]}
+            </Badge>
+            <span>
+              {activeBatch.shootDate} · {progress?.total ?? 0} items · {progress?.approved ?? 0} approved ·{" "}
+              {progress?.published ?? 0} published
+            </span>
           </p>
         </div>
         <div className="ml-auto flex gap-2">
@@ -762,32 +806,7 @@ export function ShootFlow(props: ShootFlowProps) {
             </Button>
           </CardContent>
         </Card>
-      ) : (
-        <Card className="mt-4">
-          <CardContent className="grid gap-3 px-4 pt-4 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={activeBatch.status === "ready" ? "default" : "secondary"}>
-                {BATCH_STATUS_LABEL[activeBatch.status]}
-              </Badge>
-              {activeBatch.handedOverAt && (
-                <span className="text-xs text-muted-foreground">
-                  Handed over {new Date(activeBatch.handedOverAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
-                </span>
-              )}
-              {activeBatch.status === "ready" && (
-                <Button size="sm" onClick={() => setStageFor("review")}>
-                  Review queue <ArrowRight />
-                </Button>
-              )}
-            </div>
-            <Stepper
-              steps={BATCH_STATUS_STEPS.map((s) => ({ id: s, label: BATCH_STATUS_LABEL[s].split(" — ")[0] }))}
-              current={BATCH_STATUS_STEPS.indexOf(activeBatch.status)}
-              done={BATCH_STATUS_STEPS.slice(0, BATCH_STATUS_STEPS.indexOf(activeBatch.status)).map((_, i) => i)}
-            />
-          </CardContent>
-        </Card>
-      )}
+      ) : null}
 
       {/* ---------- Activity timeline ---------- */}
       {activeBatch.log.length > 0 && (

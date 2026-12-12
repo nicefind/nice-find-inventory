@@ -309,7 +309,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
       )}
 
       {/* ---------- Review: one item, one screen, one decision ---------- */}
-      <div className="grid gap-4">
+      <div className="grid min-w-0 gap-4">
         {/* Queue header — where you are, what's left. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm font-medium tabular-nums">
@@ -452,7 +452,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
           {/* Decisions — in the order you make them. */}
           <div className="grid min-w-0 gap-4">
-            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {!needsGroupingCall(selected) ? <Check className="size-3.5" /> : "1"}
@@ -519,7 +519,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </details>
             </section>
 
-            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.title.trim() && selected.category && selected.condition.trim() ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.title.trim() && selected.category && selected.condition.trim() ? <Check className="size-3.5" /> : "2"}
@@ -549,7 +549,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <Label htmlFor="shoot-title">Title</Label>
                 <Input id="shoot-title" value={selected.title} onChange={(e) => editField(selected, "title", e.target.value)} />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-category">Category</Label>
                   <Select value={selected.category || ""} onValueChange={(v) => editField(selected, "category", v)}>
@@ -584,7 +584,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     <Label htmlFor="shoot-flaws">Flaws</Label>
                     <Textarea id="shoot-flaws" value={selected.flaws} onChange={(e) => editField(selected, "flaws", e.target.value)} rows={2} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                     <div className="grid gap-1.5">
                       <Label htmlFor="shoot-cost">Paid ($)</Label>
                       <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} />
@@ -598,14 +598,14 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </details>
             </section>
 
-            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.price > 0 ? <Check className="size-3.5" /> : "3"}
                 </span>
                 3 · Price
               </h3>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-price">Asking ($)</Label>
                   <Input id="shoot-price" type="number" min="0" value={selected.price || ""} onChange={(e) => editField(selected, "price", Number(e.target.value) || 0)} />
@@ -637,7 +637,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </div>
             </section>
 
-            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.masterDescription.trim().length > 20 ? <Check className="size-3.5" /> : "4"}

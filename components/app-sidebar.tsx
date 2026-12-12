@@ -1,7 +1,6 @@
 "use client";
 
 import { Camera, Clock, Home, Images, Lock, Package, Tag } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Progress } from "@/components/ui/progress";
 import {
   Sidebar,
@@ -196,7 +195,6 @@ export function AppSidebar(props: AppSidebarProps) {
           </span>
         </div>
         <div className="flex items-center gap-2 group-data-[collapsible=icon]:flex-col">
-          <ThemeToggle />
           <a
             href="/api/logout"
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground group-data-[collapsible=icon]:hidden"
