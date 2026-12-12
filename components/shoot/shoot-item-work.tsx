@@ -365,7 +365,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         </div>
         <Progress className="[&_[data-slot=progress-track]]:h-1" value={(items.filter((i) => i.approved).length / Math.max(items.length, 1)) * 100} />
 
-        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
+        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
           {/* Photos — the evidence, always visible. */}
           <div className="grid min-w-0 gap-3 lg:sticky lg:top-20">
             <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">

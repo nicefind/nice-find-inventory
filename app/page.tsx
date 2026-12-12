@@ -1085,7 +1085,7 @@ export default function Home() {
       />
       <SidebarInset>
         <SiteHeader title={viewTitle} onAdd={openAdd} onShoot={() => handleTabChange("shoot")} />
-        <main className="flex flex-1 flex-col px-5 lg:px-8">
+        <main className="flex min-w-0 flex-1 flex-col overflow-x-clip px-5 lg:px-8">
 
 
       {/* Navigation now lives in the sidebar (desktop) and the bottom nav (phone). */}
