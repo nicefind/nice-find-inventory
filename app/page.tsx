@@ -118,6 +118,39 @@ const LOCAL_LIBRARY_KEY = "nice-find-library-v1";
 const GOAL = 50000;
 const WEEKLY_PACE = 962;
 
+/**
+ * Money field that behaves while typing: zero shows as an empty field
+ * with a 0 placeholder (no stuck leading 0 to delete), and partial
+ * entries like "0." or "12.5" survive keystrokes. The parent still
+ * receives a number on every change.
+ */
+function MoneyInput(props: {
+  id: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? (props.value === 0 ? "" : String(props.value));
+  return (
+    <Input
+      id={props.id}
+      type="number"
+      inputMode="decimal"
+      min="0"
+      step="0.01"
+      placeholder="0"
+      value={shown}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        props.onChange(Number.isFinite(n) ? n : 0);
+      }}
+      onBlur={() => setText(null)}
+    />
+  );
+}
+
 function sampleItems(): Item[] {
   const now = new Date().toISOString();
   return [
@@ -1279,27 +1312,13 @@ export default function Home() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
                 <Label htmlFor="item-cost">Paid (AUD)</Label>
-                <Input
-                  id="item-cost"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={draft.cost}
-                  onChange={(e) => setDraft({ ...draft, cost: Number(e.target.value) })}
-                />
+                <MoneyInput id="item-cost" value={draft.cost}
+                  onChange={(cost) => setDraft({ ...draft, cost })} />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="item-price">Asking price (AUD)</Label>
-                <Input
-                  id="item-price"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={draft.askingPrice}
-                  onChange={(e) =>
-                    setDraft({ ...draft, askingPrice: e.target.value === "" ? 0 : Number(e.target.value) })
-                  }
-                />
+                <MoneyInput id="item-price" value={draft.askingPrice}
+                  onChange={(askingPrice) => setDraft({ ...draft, askingPrice })} />
               </div>
             </div>
             <div className="grid gap-2">
@@ -1515,14 +1534,8 @@ export default function Home() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
                       <Label htmlFor="item-sold-price">Sold price (AUD)</Label>
-                      <Input
-                        id="item-sold-price"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={draft.soldPrice}
-                        onChange={(e) => setDraft({ ...draft, soldPrice: Number(e.target.value) })}
-                      />
+                      <MoneyInput id="item-sold-price" value={draft.soldPrice}
+                        onChange={(soldPrice) => setDraft({ ...draft, soldPrice })} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="item-sold-date">Sold date</Label>
@@ -1535,25 +1548,13 @@ export default function Home() {
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="item-postage">Postage (AUD)</Label>
-                      <Input
-                        id="item-postage"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={draft.postage}
-                        onChange={(e) => setDraft({ ...draft, postage: Number(e.target.value) })}
-                      />
+                      <MoneyInput id="item-postage" value={draft.postage}
+                        onChange={(postage) => setDraft({ ...draft, postage })} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="item-fees">Fees (AUD)</Label>
-                      <Input
-                        id="item-fees"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={draft.fees}
-                        onChange={(e) => setDraft({ ...draft, fees: Number(e.target.value) })}
-                      />
+                      <MoneyInput id="item-fees" value={draft.fees}
+                        onChange={(fees) => setDraft({ ...draft, fees })} />
                     </div>
                   </div>
                 </AccordionContent>
