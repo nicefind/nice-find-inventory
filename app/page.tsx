@@ -362,6 +362,7 @@ export default function Home() {
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
   const [libraryMissing, setLibraryMissing] = useState(false);
   const [libraryFilter, setLibraryFilter] = useState<"all" | "unused" | "used">("all");
+  const [librarySelect, setLibrarySelect] = useState<Set<string> | null>(null);
   const [uploadingLibrary, setUploadingLibrary] = useState(false);
   const [showLibraryPicker, setShowLibraryPicker] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -905,6 +906,28 @@ export default function Home() {
       actionLabel: "Remove",
       action: () => {
         void doDeleteLibraryPhoto(photo, used);
+      },
+    });
+  }
+
+  function deleteSelectedLibraryPhotos() {
+    if (!librarySelect || librarySelect.size === 0) return;
+    const selected = library.filter((p) => librarySelect.has(p.id));
+    const usedCount = selected.filter((p) => usedPhotoUrls.has(p.url)).length;
+    setConfirm({
+      title: `Remove ${selected.length} photos from the library?`,
+      description:
+        usedCount > 0
+          ? `${usedCount} of them are used on items — those items keep their copies. The rest cannot be undone.`
+          : "This cannot be undone.",
+      actionLabel: `Remove ${selected.length}`,
+      action: () => {
+        void (async () => {
+          for (const photo of selected) {
+            await doDeleteLibraryPhoto(photo, usedPhotoUrls.has(photo.url));
+          }
+          setLibrarySelect(null);
+        })();
       },
     });
   }
@@ -2266,6 +2289,27 @@ export default function Home() {
                 {label}
               </Button>
             ))}
+            <span className="ml-auto flex gap-2">
+              {librarySelect ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => setLibrarySelect(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={librarySelect.size === 0}
+                    onClick={deleteSelectedLibraryPhotos}
+                  >
+                    Delete {librarySelect.size > 0 ? `(${librarySelect.size})` : ""}
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" size="sm" className="rounded-full" onClick={() => setLibrarySelect(new Set())}>
+                  Select
+                </Button>
+              )}
+            </span>
           </div>
           {loaded && library.length === 0 && !uploadingLibrary && (
             <Card className="mt-4 border-dashed">
@@ -2287,12 +2331,38 @@ export default function Home() {
               .map((p) => {
                 const owner = items.find((i) => i.photos.includes(p.url));
                 return (
-                  <span key={p.id} className="group relative overflow-hidden rounded-lg border">
-                    <a href={p.url} target="_blank" rel="noreferrer" aria-label="View photo full size">
+                  <span
+                    key={p.id}
+                    className={`group relative overflow-hidden rounded-lg border ${librarySelect?.has(p.id) ? "ring-2 ring-brand" : ""}`}
+                  >
+                    <a
+                      href={p.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="View photo full size"
+                      onClick={(e) => {
+                        if (librarySelect) {
+                          e.preventDefault();
+                          setLibrarySelect((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(p.id)) next.delete(p.id);
+                            else next.add(p.id);
+                            return next;
+                          });
+                        }
+                      }}
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
                     </a>
-                    {owner && (
+                    {librarySelect && (
+                      <span
+                        className={`absolute top-1 left-1 flex size-6 items-center justify-center rounded-full text-xs font-bold ${librarySelect.has(p.id) ? "bg-brand text-brand-foreground" : "bg-black/45 text-white"}`}
+                      >
+                        {librarySelect.has(p.id) ? <Check className="size-3.5" /> : ""}
+                      </span>
+                    )}
+                    {owner && !librarySelect && (
                       <button
                         type="button"
                         onClick={() => openItem(owner.id)}
