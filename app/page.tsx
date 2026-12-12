@@ -539,6 +539,56 @@ export default function Home() {
     const recentSold = [...sold]
       .sort((a, b) => (b.soldDate || "").localeCompare(a.soldDate || ""))
       .slice(0, 5);
+    // Category performance: the buying brief.
+    const catPerf = CATEGORIES.map((c) => {
+      const catSold = sold.filter((i) => i.category === c);
+      const catStock = items.filter((i) => i.category === c && i.status !== "Sold");
+      const soldAmt = catSold.reduce((sum, i) => sum + (i.soldPrice || 0), 0);
+      const profitAmt = catSold.reduce((sum, i) => sum + realisedProfit(i), 0);
+      const days = catSold
+        .map((i) => {
+          const listed = PLATFORM_NAMES.map((pl) => i.platforms[pl]?.listedDate).filter(Boolean).sort()[0];
+          if (!listed || !i.soldDate) return null;
+          return Math.max(0, Math.round((new Date(i.soldDate).getTime() - new Date(listed).getTime()) / 86400000));
+        })
+        .filter((d): d is number => d !== null);
+      return {
+        category: c, soldCount: catSold.length, soldAmt, profitAmt,
+        margin: soldAmt > 0 ? (profitAmt / soldAmt) * 100 : null,
+        avgDays: days.length ? Math.round(days.reduce((a, b) => a + b, 0) / days.length) : null,
+        stockCount: catStock.length,
+        stockValue: catStock.reduce((sum, i) => sum + (i.askingPrice || 0), 0),
+      };
+    }).filter((c) => c.soldCount > 0 || c.stockCount > 0)
+      .sort((a, b) => b.profitAmt - a.profitAmt);
+    // Platform profit split (sold there).
+    const platformPerf = PLATFORM_NAMES.map((pl) => {
+      const there = sold.filter((i) => i.platforms[pl]?.status === "Sold");
+      return {
+        platform: pl, count: there.length,
+        soldAmt: there.reduce((sum, i) => sum + (i.soldPrice || 0), 0),
+        profitAmt: there.reduce((sum, i) => sum + realisedProfit(i), 0),
+        listedCount: items.filter((i) => i.platforms[pl]?.status === "Listed").length,
+      };
+    });
+    // Ageing of listed stock, in dollars.
+    const ageing = [
+      { label: "0–14 days", min: 0, max: 14 },
+      { label: "15–30 days", min: 15, max: 30 },
+      { label: "31–60 days", min: 31, max: 60 },
+      { label: "60+ days", min: 61, max: Infinity },
+    ].map((b) => {
+      const inBucket = items.filter((i) => {
+        const d = daysListed(i);
+        return i.status === "Listed" && d !== null && d >= b.min && d <= b.max;
+      });
+      return { ...b, count: inBucket.length, value: inBucket.reduce((sum, i) => sum + (i.askingPrice || 0), 0) };
+    });
+    // Price realisation: sold vs asking.
+    const realised = sold.filter((i) => i.askingPrice > 0 && i.soldPrice > 0);
+    const realisation = realised.length
+      ? (realised.reduce((sum, i) => sum + i.soldPrice, 0) / realised.reduce((sum, i) => sum + i.askingPrice, 0)) * 100
+      : null;
     const weeksToGo = totalSold >= GOAL ? 0 : Math.ceil((GOAL - totalSold) / WEEKLY_PACE);
     const pacePct = Math.min(100, (soldThisWeek / WEEKLY_PACE) * 100);
     const marginPct = totalSold > 0 ? (profit / totalSold) * 100 : 0;
@@ -546,7 +596,7 @@ export default function Home() {
       totalStockCost, totalListedValue, totalSold, soldThisWeek, profit, staleCount,
       soldCount: sold.length, needsPhoto, toList, listedCount, watchingCount,
       monthlySold, byCategory, byPlatform, staleItems, needsPhotoItems, recentSold,
-      weeksToGo, pacePct, marginPct, unpriced, ebayDrafts,
+      weeksToGo, pacePct, marginPct, unpriced, ebayDrafts, catPerf, platformPerf, ageing, realisation,
     };
   }, [items]);
 
@@ -1975,18 +2025,16 @@ export default function Home() {
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span className="font-medium">{progressPct.toFixed(1)}% there</span>
                 <span className="text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</span>
-                <span className="text-muted-foreground">
-                  {dashboard.weeksToGo > 0
-                    ? `target ${aud(WEEKLY_PACE)} / week · ${dashboard.weeksToGo} weeks to go at that pace`
-                    : "Goal reached"}
-                </span>
+                <span className="text-muted-foreground">2027 goal</span>
               </div>
               <div className="grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4">
-                <button type="button" onClick={() => jumpToChip("sold")} className="group text-left">
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Sold this week <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
+                <button type="button" onClick={() => jumpToChip("listed")} className="group text-left">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">On the shelf <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">
-                    {aud(dashboard.soldThisWeek)}
-                    <span className="font-normal text-muted-foreground"> / {aud(WEEKLY_PACE)}</span>
+                    {GOAL - dashboard.totalSold > 0
+                      ? `${Math.min(999, Math.round((dashboard.totalListedValue / (GOAL - dashboard.totalSold)) * 100))}%`
+                      : "—"}
+                    <span className="font-normal text-muted-foreground"> of what&apos;s left to sell</span>
                   </p>
                 </button>
                 <button type="button" onClick={() => jumpToChip("listed")} className="group text-left">
@@ -2018,12 +2066,12 @@ export default function Home() {
               <CardHeader>
                 <button type="button" onClick={() => jumpToChip("sold")} className="group w-fit text-left">
                   <CardTitle className="flex items-center gap-1.5">
-                    Sales — last 6 months
+                    Sales history
                     <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                   </CardTitle>
                 </button>
                 <CardDescription>
-                  Sold price by sold date.{dashboard.totalSold === 0 ? " The bars fill in as sales land." : ""}
+                  Sold price by month.{dashboard.totalSold === 0 ? " The bars fill in as sales land." : ""}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -2038,7 +2086,7 @@ export default function Home() {
                         style={{ height: `${Math.max(2, (m.total / maxMonthly) * 100)}%` }}
                         title={`${m.label}: ${aud(m.total)}`}
                       />
-                      <span className="text-xs text-muted-foreground">{m.label}</span>
+                      <span className="text-xs text-muted-foreground">{m.label}{m === dashboard.monthlySold[dashboard.monthlySold.length - 1] ? " · so far" : ""}</span>
                     </div>
                   ))}
                 </div>
@@ -2078,6 +2126,83 @@ export default function Home() {
                 )}
               </CardContent>
             </Card>
+          </div>
+
+          {/* Insights — what to buy more of, where it sells, what's ageing. */}
+          <div className="grid gap-6 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <CardHeader>
+                <CardTitle>By category</CardTitle>
+                <CardDescription>Sold, profit and time to sell — the buying brief.</CardDescription>
+              </CardHeader>
+              <CardContent className="pt-0">
+                {dashboard.catPerf.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Fills in as stock and sales land.</p>
+                ) : (
+                  <div className="grid">
+                    {dashboard.catPerf.map((c) => (
+                      <div key={c.category} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b py-2.5 last:border-b-0">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.category}</span>
+                        <span className="text-sm tabular-nums">{aud(c.soldAmt)} sold</span>
+                        <span className="text-sm text-muted-foreground tabular-nums">
+                          {aud(c.profitAmt)} profit{c.margin !== null ? ` · ${c.margin.toFixed(0)}%` : ""}
+                        </span>
+                        <span className="text-sm text-muted-foreground tabular-nums">
+                          {c.avgDays !== null ? `${c.avgDays}d to sell · ` : ""}{c.stockCount} in stock
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <div className="grid content-start gap-6 lg:col-span-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>By platform</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <div className="grid">
+                    {dashboard.platformPerf.map((pl) => (
+                      <div key={pl.platform} className="flex min-w-0 flex-wrap items-baseline gap-x-3 border-b py-2.5 last:border-b-0">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{pl.platform}</span>
+                        <span className="text-sm tabular-nums">{aud(pl.soldAmt)} sold</span>
+                        <span className="text-sm text-muted-foreground tabular-nums">{aud(pl.profitAmt)} profit · {pl.listedCount} listed</span>
+                      </div>
+                    ))}
+                    {dashboard.realisation !== null && (
+                      <p className="pt-3 text-sm text-muted-foreground">
+                        Prices realise <span className="font-medium text-foreground">{dashboard.realisation.toFixed(0)}%</span> of asking.
+                      </p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Listed stock ageing</CardTitle>
+                  <CardDescription>Asking value by days listed.</CardDescription>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <div className="grid">
+                    {dashboard.ageing.map((b) => (
+                      <button
+                        key={b.label}
+                        type="button"
+                        onClick={() => jumpToChip(b.min >= 31 ? "stale" : "listed")}
+                        className="flex min-w-0 items-baseline gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-muted/40"
+                      >
+                        <span className={`min-w-0 flex-1 truncate text-sm font-medium ${b.min >= 61 && b.count > 0 ? "text-brand" : ""}`}>{b.label}</span>
+                        <span className="shrink-0 text-sm tabular-nums">{aud(b.value)}</span>
+                        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{b.count} items</span>
+                      </button>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           </div>
 
           {loaded && items.length === 0 && (
