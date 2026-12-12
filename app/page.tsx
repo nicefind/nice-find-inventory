@@ -2158,19 +2158,25 @@ export default function Home() {
                 {dashboard.catPerf.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Fills in as stock and sales land.</p>
                 ) : (
-                  <div className="grid">
-                    {dashboard.catPerf.map((c) => (
-                      <div key={c.category} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b py-2.5 last:border-b-0">
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.category}</span>
-                        <span className="text-sm tabular-nums">{aud(c.soldAmt)} sold</span>
-                        <span className="text-sm text-muted-foreground tabular-nums">
-                          {aud(c.profitAmt)} profit{c.margin !== null ? ` · ${c.margin.toFixed(0)}%` : ""}
-                        </span>
-                        <span className="text-sm text-muted-foreground tabular-nums">
-                          {c.avgDays !== null ? `${c.avgDays}d to sell · ` : ""}{c.stockCount} in stock
-                        </span>
-                      </div>
-                    ))}
+                  <div className="grid gap-4">
+                    {dashboard.catPerf.map((c) => {
+                      const max = Math.max(1, ...dashboard.catPerf.map((x) => x.soldAmt));
+                      return (
+                        <div key={c.category} className="grid gap-1">
+                          <div className="flex min-w-0 items-baseline gap-3">
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.category}</span>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(c.profitAmt)} profit</span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-foreground/10">
+                            <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(2, (c.soldAmt / max) * 100)}%` }} />
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {aud(c.soldAmt)} sold{c.margin !== null ? ` · ${c.margin.toFixed(0)}% margin` : ""}
+                            {c.avgDays !== null ? ` · ${c.avgDays}d to sell` : ""} · {c.stockCount} in stock
+                          </p>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </CardContent>
@@ -2182,17 +2188,27 @@ export default function Home() {
                   <CardTitle>By platform</CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  <div className="grid">
-                    {dashboard.platformPerf.map((pl) => (
-                      <div key={pl.platform} className="flex min-w-0 flex-wrap items-baseline gap-x-3 border-b py-2.5 last:border-b-0">
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{pl.platform}</span>
-                        <span className="text-sm tabular-nums">{aud(pl.soldAmt)} sold</span>
-                        <span className="text-sm text-muted-foreground tabular-nums">{aud(pl.profitAmt)} profit · {pl.listedCount} listed</span>
-                      </div>
-                    ))}
+                  <div className="grid gap-4">
+                    {dashboard.platformPerf.map((pl) => {
+                      const max = Math.max(1, ...dashboard.platformPerf.map((x) => x.soldAmt));
+                      return (
+                        <div key={pl.platform} className="grid gap-1">
+                          <div className="flex min-w-0 items-baseline gap-3">
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">{pl.platform}</span>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(pl.profitAmt)} profit</span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-foreground/10">
+                            <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(2, (pl.soldAmt / max) * 100)}%` }} />
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {aud(pl.soldAmt)} sold · {pl.listedCount} listed
+                          </p>
+                        </div>
+                      );
+                    })}
                     {dashboard.realisation !== null && (
-                      <p className="pt-3 text-sm text-muted-foreground">
-                        Prices realise <span className="font-medium text-foreground">{dashboard.realisation.toFixed(0)}%</span> of asking.
+                      <p className="border-t pt-3 text-sm text-muted-foreground">
+                        Prices realise <span className="font-semibold text-foreground">{dashboard.realisation.toFixed(0)}%</span> of asking.
                       </p>
                     )}
                   </div>
@@ -2205,19 +2221,31 @@ export default function Home() {
                   <CardDescription>Asking value by days listed.</CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  <div className="grid">
-                    {dashboard.ageing.map((b) => (
-                      <button
-                        key={b.label}
-                        type="button"
-                        onClick={() => jumpToChip(b.min >= 31 ? "stale" : "listed")}
-                        className="flex min-w-0 items-baseline gap-3 border-b py-2.5 text-left last:border-b-0 hover:bg-muted/40"
-                      >
-                        <span className={`min-w-0 flex-1 truncate text-sm font-medium ${b.min >= 61 && b.count > 0 ? "text-brand" : ""}`}>{b.label}</span>
-                        <span className="shrink-0 text-sm tabular-nums">{aud(b.value)}</span>
-                        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{b.count} items</span>
-                      </button>
-                    ))}
+                  <div className="grid gap-4">
+                    {dashboard.ageing.map((b) => {
+                      const max = Math.max(1, ...dashboard.ageing.map((x) => x.value));
+                      const hot = b.min >= 61 && b.count > 0;
+                      return (
+                        <button
+                          key={b.label}
+                          type="button"
+                          onClick={() => jumpToChip(b.min >= 31 ? "stale" : "listed")}
+                          className="grid gap-1 text-left"
+                        >
+                          <span className="flex min-w-0 items-baseline gap-3">
+                            <span className={`min-w-0 flex-1 truncate text-sm font-medium ${hot ? "text-brand" : ""}`}>{b.label}</span>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(b.value)}</span>
+                          </span>
+                          <span className="block h-2 overflow-hidden rounded-full bg-foreground/10">
+                            <span
+                              className={`block h-full rounded-full ${hot ? "bg-brand" : "bg-foreground/60"}`}
+                              style={{ width: `${b.value > 0 ? Math.max(2, (b.value / max) * 100) : 0}%` }}
+                            />
+                          </span>
+                          <span className="text-xs text-muted-foreground tabular-nums">{b.count} items</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </CardContent>
               </Card>
