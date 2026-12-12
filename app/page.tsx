@@ -1017,7 +1017,7 @@ export default function Home() {
       hint: "Approved — post them, then mark listed",
       count: publishCount,
       icon: Tag,
-      alert: false,
+      alert: true,
       onClick: () => handleTabChange("shoot"),
     },
     dashboard.ebayDrafts > 0 && {
@@ -1883,17 +1883,17 @@ export default function Home() {
                   <Button
                     key={row.id}
                     variant="outline"
-                    className="h-auto w-full justify-between py-3"
+                    className={`h-auto w-full justify-between py-3 ${row.id === "publish" ? "border-brand/50 bg-brand/5 hover:bg-brand/10" : ""}`}
                     onClick={row.onClick}
                   >
                     <span className="flex items-center gap-2.5">
-                      <row.icon className="size-4 text-muted-foreground" />
+                      <row.icon className={`size-4 ${row.id === "publish" ? "text-brand" : "text-muted-foreground"}`} />
                       <span className="text-left">
                         <span className="block font-medium">{row.label}</span>
                         <span className="block text-xs font-normal text-muted-foreground">{row.hint}</span>
                       </span>
                     </span>
-                    <Badge variant={row.alert ? "default" : "secondary"}>{row.count}</Badge>
+                    <Badge variant={row.alert ? "default" : "secondary"} className={row.id === "publish" ? "bg-brand text-brand-foreground" : undefined}>{row.count}</Badge>
                   </Button>
                 ))
               )}
