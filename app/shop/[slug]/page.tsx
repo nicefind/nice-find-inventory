@@ -11,9 +11,9 @@ import { getShopListing, getShopListings } from "@/lib/shop-feed";
 import { PhotoTile } from "@/components/shop/photo-tile";
 import { ProductCard, statusBadge } from "@/components/shop/product-card";
 
-/** Live Workbench items render on demand and refresh within 5 minutes
+/** Live Workbench items render on demand and refresh within a minute
  *  (same window as the feed). No static placeholder pages. */
-export const revalidate = 300;
+export const revalidate = 60;
 
 export function generateStaticParams() {
   return [];

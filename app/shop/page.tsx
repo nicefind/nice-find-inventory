@@ -1,9 +1,9 @@
 import { ShopGrid } from "@/components/shop/shop-grid";
 import { getShopListings } from "@/lib/shop-feed";
 
-/** Rebuild at most every 5 minutes, so an item Mitch marks Listed on
+/** Rebuild at most every minute, so an item Mitch marks Listed on
  *  eBay/Depop in Workbench appears in the shop shortly after. */
-export const revalidate = 300;
+export const revalidate = 60;
 
 /** The shop home page IS the shop: one simple hero, then a single
  *  scrolling feed of everything. No sections, no tiles, no tabs.

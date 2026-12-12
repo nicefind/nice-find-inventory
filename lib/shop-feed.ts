@@ -20,8 +20,8 @@
 // The old static test/coming-soon entries in lib/public-listings.ts are
 // no longer merged in.
 //
-// Freshness: the shop pages set `revalidate = 300`, so a newly Listed item
-// appears within about five minutes (first visit after the window).
+// Freshness: the shop pages set `revalidate = 60`, so a newly Listed item
+// appears within about a minute (first visit after the window).
 
 import { getSupabase } from "./supabase";
 import {
