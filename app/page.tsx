@@ -1589,8 +1589,8 @@ export default function Home() {
 
           <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
             {/* Gallery + details */}
-            <div className="grid gap-6">
-              <div>
+            <div className="grid min-w-0 gap-6">
+              <div className="min-w-0">
                 <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
                   {selected.photos.length > 0 ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -1682,15 +1682,15 @@ export default function Home() {
                 </CardContent>
               </Card>
             ) : (
-              <Card className="gap-4 lg:sticky lg:top-20">
+              <Card className="min-w-0 gap-4 lg:sticky lg:top-20">
                 <CardHeader className="pb-0">
                   <CardTitle>Sell it</CardTitle>
                 </CardHeader>
-                <CardContent className="grid gap-4 pt-0">
+                <CardContent className="grid min-w-0 gap-4 pt-0">
                   <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)}>
-                    <TabsList variant="line" className="w-full overflow-x-auto">
+                    <TabsList variant="line" className="w-full">
                       {PLATFORM_NAMES.map((p) => (
-                        <TabsTrigger key={p} value={p}>
+                        <TabsTrigger key={p} value={p} className="min-w-0 flex-1">
                           {p === "Marketplace" ? "Marketplace" : p}
                           <span
                             className={cn(
@@ -1714,10 +1714,10 @@ export default function Home() {
                     const text = platformDescription(p, selected);
                     const photoLimit = p === "eBay" ? 24 : p === "Marketplace" ? 10 : 4;
                     return (
-                      <div className="grid gap-4">
+                      <div className="grid min-w-0 gap-4">
                         {/* Copy rows — the listing job, top to bottom. */}
-                        <div className="grid gap-2">
-                          <div className="flex items-center gap-2">
+                        <div className="grid min-w-0 gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
                             <p className="min-w-0 flex-1 truncate text-sm" title={selected.title}>
                               {selected.title}
                             </p>
@@ -1735,7 +1735,7 @@ export default function Home() {
                               <Copy /> Price
                             </Button>
                           </div>
-                          <pre className="max-h-44 overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
+                          <pre className="max-h-44 max-w-full min-w-0 overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
                             {text}
                           </pre>
                           <Button onClick={() => copyText(text)}>
@@ -1748,8 +1748,8 @@ export default function Home() {
                         </div>
 
                         {/* Bookkeeping — after listing. */}
-                        <div className="grid gap-3 border-t pt-4">
-                          <div className="grid grid-cols-2 gap-3">
+                        <div className="grid min-w-0 gap-3 border-t pt-4">
+                          <div className="grid min-w-0 grid-cols-2 gap-3">
                             <div className="grid gap-1.5">
                               <Label>Status</Label>
                               <Select

@@ -227,7 +227,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
   /* ---------- review: create in Stock + approve ---------- */
 
-  async function approveItem(item: ShootItem) {
+  async function approveItem(item: ShootItem, quiet = false) {
     if (!isReady(item)) return;
     let linkedId = item.linkedItemId;
     if (!linkedId) {
@@ -258,9 +258,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
     }
     onUpdate(item.id, { linkedItemId: linkedId, approved: true, workStatus: "ready-to-post", stage: "publish" });
     onLog(`Approved “${item.title}” — created in Stock, ready to post`, "you");
-    toast.success("Approved — created in Stock, ready to post");
-    const next = items.find((i) => !i.approved && i.id !== item.id);
-    if (next) onSelect(next.id);
+    if (!quiet) {
+      toast.success("Approved — created in Stock, ready to post");
+      const next = items.find((i) => !i.approved && i.id !== item.id);
+      if (next) onSelect(next.id);
+    }
   }
 
   if (items.length === 0) {
@@ -286,6 +288,36 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             {batch.status === "queued" ? "Handed over — Nice Agent has this batch" : "Nice Agent is working on this batch"}
           </AlertTitle>
         </Alert>
+      )}
+
+      {/* Exception queue — review is approving the ready, deciding the rest. */}
+      {stage === "review" && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 px-4 py-3 text-sm ring-1 ring-foreground/10">
+          <span className="tabular-nums">
+            <strong>{items.filter((i) => i.approved).length}</strong> approved
+          </span>
+          <span className="tabular-nums">
+            <strong>{items.filter((i) => !i.approved && isReady(i)).length}</strong> ready
+          </span>
+          <span className="tabular-nums">
+            <strong>{items.filter((i) => needsGroupingCall(i)).length}</strong> need your call
+          </span>
+          {items.some((i) => !i.approved && isReady(i)) && (
+            <Button
+              size="sm"
+              className="ml-auto"
+              onClick={async () => {
+                const ready = items.filter((i) => !i.approved && isReady(i));
+                for (const it of ready) await approveItem(it, true);
+                toast.success(`Approved ${ready.length} item${ready.length === 1 ? "" : "s"} — created in Stock`);
+                const next = items.find((i) => !i.approved && !ready.includes(i));
+                if (next) onSelect(next.id);
+              }}
+            >
+              <BadgeCheck /> Approve all ready ({items.filter((i) => !i.approved && isReady(i)).length})
+            </Button>
+          )}
+        </div>
       )}
 
       {/* Item picker + Muse handover tools */}
@@ -315,11 +347,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             <Flag /> {items.filter((i) => needsGroupingCall(i)).length} need your call — review first
           </Button>
         )}
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={copySummaryForMuse}>
+        <div className="ml-auto flex flex-wrap gap-1">
+          <Button variant="ghost" size="sm" onClick={copySummaryForMuse}>
             <ClipboardCopy /> Copy batch for Muse
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowImport(true)}>
+          <Button variant="ghost" size="sm" onClick={() => setShowImport(true)}>
             <Wand2 /> Import AI drafts
           </Button>
         </div>

@@ -69,8 +69,6 @@ import {
   saveBatches,
   saveShootItems,
   syncShootToSupabase,
-  SHOOT_STAGES,
-  stageIndex,
   type ShootBatch,
   type ShootItem,
   type ShootStageId,
@@ -88,7 +86,6 @@ interface ShootFlowProps {
   onPublishEbay: (item: Item) => void;
 }
 
-const STAGE_IDS = SHOOT_STAGES.map((s) => s.id) as ShootStageId[];
 
 export function ShootFlow(props: ShootFlowProps) {
   const { items, library, onLibraryChange, saveItem, patchItem, onSendEbayDraft, onPublishEbay } = props;
@@ -702,20 +699,20 @@ export function ShootFlow(props: ShootFlowProps) {
     );
   }
 
-  const stageIdx = stageIndex(stage);
+  // Mitch sees four phases, not seven stages: Upload → Bundle → Review →
+  // Publish. Identify/Price/Review are one Review phase (Nice Agent's work,
+  // then his exceptions); the internal stages still drive the screens.
+  const PHASES = [
+    { id: "upload", label: "Upload", stage: "upload" as ShootStageId, count: activeBatch.photoIds.length },
+    { id: "bundle", label: "Bundle", stage: "group" as ShootStageId, count: batchItems.length },
+    { id: "review", label: "Review", stage: "review" as ShootStageId, count: batchItems.filter((i) => i.approved).length },
+    { id: "publish", label: "Publish", stage: "publish" as ShootStageId, count: progress?.published ?? 0 },
+  ];
+  const phaseIdx = stage === "setup" || stage === "upload" ? 0 : stage === "group" ? 1 : stage === "publish" ? 3 : 2;
   // With Nice Agent (queued / in-progress): Mitch's job is done. No stage
   // stepper, no Identify / Price / Review / Publish detail — just the
   // waiting screen below.
   const withNiceAgent = activeBatch.status === "queued" || activeBatch.status === "in-progress";
-  const stageCounts: (number | null)[] = [
-    null,
-    activeBatch.photoIds.length,
-    batchItems.length,
-    batchItems.filter((i) => i.title.trim()).length,
-    batchItems.filter((i) => i.price > 0).length,
-    batchItems.filter((i) => i.approved).length,
-    progress?.published ?? 0,
-  ];
 
   return (
     <section className="mt-6">
@@ -739,26 +736,30 @@ export function ShootFlow(props: ShootFlowProps) {
 
       {/* ---------- Handover + visible status ---------- */}
       {activeBatch.status === "draft" ? (
-        <Card className="mt-6 border-brand/40">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">What you still need to do</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2">
-            {handoverChecklist(activeBatch, batchItems).map((c) => (
-              <p key={c.id} className="flex items-start gap-2 text-sm">
-                {c.done ? (
-                  <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                )}
-                <span className={cn(c.done ? "text-muted-foreground" : "font-medium")}>{c.label}</span>
-              </p>
-            ))}
-            <div className="mt-2">
-              <Button disabled={!canHandOver(activeBatch, batchItems)} onClick={() => setShowHandover(true)}>
-                <Handshake /> Hand over to Nice Agent
-              </Button>
+        <Card className="mt-6 gap-3 border-brand/40">
+          <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-0">
+            <div className="grid gap-1.5">
+              {handoverChecklist(activeBatch, batchItems)
+                .filter((c) => !c.done)
+                .map((c) => (
+                  <p key={c.id} className="flex items-start gap-2 text-sm font-medium">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                    {c.label}
+                  </p>
+                ))}
+              {canHandOver(activeBatch, batchItems) && (
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <Check className="size-4 text-emerald-600" /> Ready to hand over
+                </p>
+              )}
             </div>
+            <Button
+              className="ml-auto"
+              disabled={!canHandOver(activeBatch, batchItems)}
+              onClick={() => setShowHandover(true)}
+            >
+              <Handshake /> Hand over to Nice Agent
+            </Button>
           </CardContent>
         </Card>
       ) : (
@@ -790,11 +791,15 @@ export function ShootFlow(props: ShootFlowProps) {
 
       {/* ---------- Activity timeline ---------- */}
       {activeBatch.log.length > 0 && (
-        <Card className="mt-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">What has happened</CardTitle>
-          </CardHeader>
-          <CardContent>
+        <details className="group mt-4 rounded-xl ring-1 ring-foreground/10">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            What has happened
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">
+              {activeBatch.log.length} update{activeBatch.log.length === 1 ? "" : "s"}
+            </span>
+            <ChevronLeft className="ml-auto size-4 -rotate-90 text-muted-foreground transition-transform group-open:rotate-90" />
+          </summary>
+          <div className="px-5 pb-5">
             <ol className="grid gap-2">
               {[...activeBatch.log].slice(-8).reverse().map((entry) => (
                 <li key={entry.id} className="flex items-start gap-2 text-sm">
@@ -810,8 +815,8 @@ export function ShootFlow(props: ShootFlowProps) {
                 </li>
               ))}
             </ol>
-          </CardContent>
-        </Card>
+          </div>
+        </details>
       )}
 
       {withNiceAgent ? (
@@ -829,16 +834,18 @@ export function ShootFlow(props: ShootFlowProps) {
               {batchItems.length} item{batchItems.length === 1 ? "" : "s"} · {activeBatch.photoIds.length}{" "}
               photo{activeBatch.photoIds.length === 1 ? "" : "s"}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setShowImport(true)}>
-                <Wand2 /> Import AI drafts
-              </Button>
-              <Button variant="outline" onClick={copySummaryForMuse}>
-                <ClipboardCopy /> Copy batch for Muse
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" onClick={takeBack}>
                 <Undo2 /> Take it back
               </Button>
+              <span className="ml-auto flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setShowImport(true)}>
+                  <Wand2 /> Import AI drafts
+                </Button>
+                <Button variant="ghost" size="sm" onClick={copySummaryForMuse}>
+                  <ClipboardCopy /> Copy batch for Muse
+                </Button>
+              </span>
             </div>
           </CardContent>
         </Card>
@@ -846,10 +853,10 @@ export function ShootFlow(props: ShootFlowProps) {
         <>
       <div className="mt-4">
         <Stepper
-          steps={SHOOT_STAGES.map((s, i) => ({ ...s, count: stageCounts[i] }))}
-          current={stageIdx}
-          done={STAGE_IDS.slice(0, stageIdx).map((_, i) => i)}
-          onStep={(i) => setStageFor(STAGE_IDS[i])}
+          steps={PHASES}
+          current={phaseIdx}
+          done={PHASES.slice(0, phaseIdx).map((_, i) => i)}
+          onStep={(i) => setStageFor(PHASES[i].stage)}
         />
       </div>
 
@@ -985,16 +992,11 @@ export function ShootFlow(props: ShootFlowProps) {
                       const p = photoById.get(pid);
                       if (!p) return null;
                       return (
-                        <span key={pid} className="relative w-16 overflow-hidden rounded-md border">
+                        <span key={pid} className={cn("relative w-20 overflow-hidden rounded-md border", pid === item.anchorPhotoId && "ring-2 ring-brand")}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={p.url} alt={`Photo ${pi + 1}`} className="aspect-square w-full object-cover" />
                           {pi === 0 && (
                             <Badge className="absolute top-0.5 left-0.5 px-1 py-0 text-[10px]">Hero</Badge>
-                          )}
-                          {pid === item.anchorPhotoId && (
-                            <Badge variant="secondary" className="absolute bottom-0.5 left-0.5 px-1 py-0 text-[10px]">
-                              Bundle shot
-                            </Badge>
                           )}
                           <Button
                             size="icon-sm"
@@ -1034,6 +1036,11 @@ export function ShootFlow(props: ShootFlowProps) {
                     <Button size="sm" variant="outline" onClick={() => movePhoto(item, item.photoIds[0], "first")} disabled={item.photoIds.length < 2}>
                       Hero first
                     </Button>
+                    <details className="group relative">
+                      <summary className="flex h-9 cursor-pointer list-none items-center rounded-md px-2.5 text-sm font-medium ring-1 ring-foreground/15 [&::-webkit-details-marker]:hidden">
+                        More
+                      </summary>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                     <Select
                       onValueChange={(v) => {
                         const at = Number(v);
@@ -1090,6 +1097,8 @@ export function ShootFlow(props: ShootFlowProps) {
                     <Button size="sm" variant="ghost" onClick={() => deleteShootItem(item)} aria-label="Remove draft item">
                       <Trash2 />
                     </Button>
+                      </div>
+                    </details>
                   </div>
                 </CardContent>
               </Card>
@@ -1114,6 +1123,28 @@ export function ShootFlow(props: ShootFlowProps) {
 
       {/* ---------- Stages 3–5: Identify / Price / Review ---------- */}
       {(stage === "identify" || stage === "price" || stage === "review") && (
+        <>
+        {/* Review phase sub-steps — Identify is where photo cleanup
+            (crop + white balance) is checked before/after. */}
+        <div className="mt-4 flex flex-wrap gap-1" role="tablist" aria-label="Review steps">
+          {(
+            [
+              { id: "identify", label: "Identify & photos" },
+              { id: "price", label: "Price" },
+              { id: "review", label: "Review & approve" },
+            ] as const
+          ).map((sub) => (
+            <Button
+              key={sub.id}
+              size="sm"
+              variant={stage === sub.id ? "default" : "ghost"}
+              onClick={() => setStageFor(sub.id)}
+              aria-current={stage === sub.id || undefined}
+            >
+              {sub.label}
+            </Button>
+          ))}
+        </div>
         <ShootItemWork
           batch={activeBatch}
           items={batchItems}
@@ -1131,6 +1162,7 @@ export function ShootFlow(props: ShootFlowProps) {
           onMerge={mergeItem}
           onMovePhoto={movePhotoTo}
         />
+        </>
       )}
 
       {/* ---------- Stage 6: Publish / Export ---------- */}
