@@ -123,9 +123,17 @@ function toPublicListing(row: ItemRow): PublicListing | null {
   let listedDate = "";
   for (const name of ["eBay", "Depop"] as const) {
     const info = platforms[name];
-    if (info?.status === "Listed" && info.url?.startsWith("http")) {
+    // Accept a pasted link with or without the scheme ("ebay.com.au/itm/…"
+    // is how it often gets copied) — normalise to https://.
+    const rawUrl = info?.url?.trim() || "";
+    const url = /^https?:\/\//i.test(rawUrl)
+      ? rawUrl
+      : rawUrl.includes(".")
+        ? `https://${rawUrl}`
+        : "";
+    if (info?.status === "Listed" && url) {
       platform = name;
-      platformUrl = info.url;
+      platformUrl = url;
       listedDate = info.listedDate || "";
       break;
     }
