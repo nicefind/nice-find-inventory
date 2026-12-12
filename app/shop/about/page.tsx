@@ -33,8 +33,16 @@ export default function AboutPage() {
           something we&apos;d keep, it doesn&apos;t make the shop.
         </p>
         <p>
-          Everything is one of one, sourced with care and ready to ship. When
-          it&apos;s gone, it&apos;s gone.
+          Looking for something in particular, or just want to talk finds?{" "}
+          <a
+            href="https://www.instagram.com/nicefind.curio"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-brand underline-offset-4 hover:underline"
+          >
+            Get in touch on Instagram
+          </a>
+          .
         </p>
       </div>
     </div>
