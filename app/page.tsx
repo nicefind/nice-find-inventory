@@ -151,6 +151,19 @@ function MoneyInput(props: {
   );
 }
 
+/** Listing link rule (Mitch, 12 Dec 2026): eBay/Depop items cannot be
+ *  marked Listed without a listing URL — the link is what puts them
+ *  in the public shop. Marketplace is exempt (never in the shop).
+ *  Items already Listed without a link keep their status. */
+function isListingUrl(value: string): boolean {
+  const v = value.trim();
+  return v.length > 3 && !/\s/.test(v) && v.includes(".");
+}
+
+function listedNeedsUrl(platform: PlatformName, status: PlatformStatus, url: string): boolean {
+  return (platform === "eBay" || platform === "Depop") && status !== "Listed" && !isListingUrl(url);
+}
+
 function sampleItems(): Item[] {
   const now = new Date().toISOString();
   return [
@@ -1456,7 +1469,14 @@ export default function Home() {
                                 </SelectTrigger>
                                 <SelectContent>
                                   {PLATFORM_STATUSES.map((s) => (
-                                    <SelectItem key={s} value={s}>
+                                    <SelectItem
+                                      key={s}
+                                      value={s}
+                                      disabled={
+                                        s === "Listed" &&
+                                        listedNeedsUrl(p, draft.platforms[p].status, draft.platforms[p].url)
+                                      }
+                                    >
                                       {s}
                                     </SelectItem>
                                   ))}
@@ -1495,6 +1515,11 @@ export default function Home() {
                               }
                               placeholder="https://…"
                             />
+                            {listedNeedsUrl(p, draft.platforms[p].status, draft.platforms[p].url) && (
+                              <p className="text-xs text-muted-foreground">
+                                Paste the listing link to mark it Listed — it’s what puts the item in the public shop.
+                              </p>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1790,7 +1815,11 @@ export default function Home() {
                                 </SelectTrigger>
                                 <SelectContent>
                                   {PLATFORM_STATUSES.map((s) => (
-                                    <SelectItem key={s} value={s}>
+                                    <SelectItem
+                                      key={s}
+                                      value={s}
+                                      disabled={s === "Listed" && listedNeedsUrl(p, info.status, info.url)}
+                                    >
                                       {s}
                                     </SelectItem>
                                   ))}
@@ -1816,6 +1845,11 @@ export default function Home() {
                             {info.status === "Listed" && info.url && (p === "eBay" || p === "Depop") && (
                               <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                                 <Check className="size-3.5" /> Shows in the public shop
+                              </p>
+                            )}
+                            {listedNeedsUrl(p, info.status, info.url) && (
+                              <p className="text-xs text-muted-foreground">
+                                Paste the listing link to mark it Listed — it’s what puts the item in the public shop.
                               </p>
                             )}
                             {info.status === "Listed" && !info.url && (p === "eBay" || p === "Depop") && (
