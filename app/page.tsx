@@ -29,6 +29,7 @@ import { AppSidebar, type QueueChip, type SidebarTab } from "@/components/app-si
 import { MobileNav } from "@/components/mobile-nav";
 import { SiteHeader } from "@/components/site-header";
 import { ShootFlow } from "@/components/shoot/shoot-flow";
+import { PhotoDropzone } from "@/components/photo-dropzone";
 import {
   loadBatches,
   loadBatchesFromSupabase,
@@ -1251,20 +1252,14 @@ export default function Home() {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="item-photos">Photos</Label>
-              <Input
+              <Label>Photos</Label>
+              <PhotoDropzone
                 id="item-photos"
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => {
-                  void handlePhotoFiles(e.target.files);
-                  // Reset so picking the same file again (e.g. after
-                  // removing it below) fires onChange again.
-                  e.target.value = "";
-                }}
+                label="Tap to add photos, or drop them here"
+                uploading={uploading}
+                compact
+                onFiles={(files) => void handlePhotoFiles(files)}
               />
-              {uploading && <p className="text-sm text-muted-foreground">Uploading photos…</p>}
             </div>
             {library.length > 0 && (
               <div>
@@ -2245,20 +2240,13 @@ export default function Home() {
               </AlertDescription>
             </Alert>
           )}
-          <div className="grid gap-2">
-            <Label htmlFor="library-upload">Upload photos</Label>
-            <Input
-              id="library-upload"
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => {
-                handleLibraryFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            {uploadingLibrary && <p className="text-sm text-muted-foreground">Uploading photos…</p>}
-          </div>
+          <PhotoDropzone
+            id="library-upload"
+            label="Tap to upload photos, or drop them here"
+            hint="They land in the library, ready to attach to items"
+            uploading={uploadingLibrary}
+            onFiles={handleLibraryFiles}
+          />
           <p className="mt-4 text-sm text-muted-foreground">
             {library.length} photo{library.length === 1 ? "" : "s"} in the library · {unusedLibraryCount} not
             yet used on an item
