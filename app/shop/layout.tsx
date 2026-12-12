@@ -4,9 +4,9 @@ import { ShopFooter } from "@/components/shop/shop-footer";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
-  title: "Nice Find — Vintage collectables, Adelaide",
+  title: "Nice Find — Vintage collectables",
   description:
-    "Nice Find is a vintage collectables shop in Adelaide. Diecast, 80s and 90s toys, books and cards — hand-picked, one of one, for sale on eBay and Facebook Marketplace.",
+    "Vintage diecast, toys, books and cards. Found, not stocked — one of one, sold on eBay and Depop.",
 };
 
 export default function ShopLayout({ children }: { children: React.ReactNode }) {

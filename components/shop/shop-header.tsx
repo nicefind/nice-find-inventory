@@ -18,7 +18,7 @@ export function ShopHeader() {
           <span className="text-lg leading-none font-bold tracking-tight">
             nice find
             <span className="block text-[11px] font-medium tracking-wide text-muted-foreground">
-              vintage collectables · Adelaide
+              vintage collectables
             </span>
           </span>
         </Link>

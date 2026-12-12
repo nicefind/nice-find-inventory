@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, SearchX, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +58,14 @@ export function ShopGrid({
   const [decade, setDecade] = useState("All");
   const [platform, setPlatform] = useState("All");
   const [availability, setAvailability] = useState<Availability>("all");
+
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("category");
+    if (c && (PUBLIC_CATEGORIES as readonly string[]).includes(c)) {
+      setCategory(c);
+      setFilterOpen(true);
+    }
+  }, []);
 
   const listings = useMemo(() => initialListings ?? [], [initialListings]);
   // All nine categories always show in the shop filter (Mitch, 12 Dec
@@ -150,7 +158,8 @@ export function ShopGrid({
             />
           </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Category">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Category">
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Category</span>
             {categories.map((c) => (
               <Chip key={c} active={category === c} onClick={() => setCategory(c)}>
                 {c}
@@ -177,6 +186,7 @@ export function ShopGrid({
               </Chip>
             ))}
             <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Status</span>
             {(
               [
                 ["all", "Everything"],
@@ -235,13 +245,6 @@ export function ShopGrid({
         </div>
       )}
 
-      <p className="mt-10 text-center text-sm text-muted-foreground">
-        <Badge variant="outline" className="mr-2">
-          No checkout here
-        </Badge>
-        Every item links out to eBay, Facebook Marketplace or Depop — that&apos;s
-        where the sale happens.
-      </p>
     </div>
   );
 }

@@ -14,16 +14,12 @@ export default async function ShopHome() {
   return (
     <div>
       {/* Hero — left-aligned on phones, centred from sm up */}
-      <section className="mx-auto max-w-2xl px-4 pt-12 pb-10 text-left sm:px-6 sm:pt-16 sm:text-center">
+      <section className="mx-auto max-w-2xl px-4 pt-10 pb-8 text-left sm:px-6 sm:pt-14 sm:text-center">
         <h1 className="text-4xl leading-[1.05] font-bold tracking-tight sm:text-5xl">
-          The good stuff,
-          <br />
-          found one piece <span className="text-brand">at a time.</span>
+          Found, <span className="text-brand">not stocked.</span>
         </h1>
         <p className="mt-4 max-w-lg text-lg text-muted-foreground sm:mx-auto">
-          Nice Find is a small Adelaide shop for vintage diecast, 80s and
-          90s toys, books and cards. Every item is one of one — when
-          it&apos;s gone, it&apos;s gone.
+          Vintage collectables. One of one.
         </p>
       </section>
 

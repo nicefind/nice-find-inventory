@@ -19,6 +19,16 @@ export function generateStaticParams() {
   return [];
 }
 
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const listing = await getShopListing(slug);
+  if (!listing) return {};
+  return {
+    title: `${listing.title} — Nice Find`,
+    description: listing.tagline || listing.description.slice(0, 155),
+  };
+}
+
 export default async function ShopItemPage({
   params,
 }: {
@@ -85,18 +95,16 @@ export default async function ShopItemPage({
           <div className="mt-6">
             {sold ? (
               <div className="rounded-xl border bg-muted/50 px-5 py-4">
-                <p className="font-semibold">Sold — this one has found a new home.</p>
+                <p className="font-semibold">Sold.</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  One-of-one items don&apos;t come back. Browse the shop for
-                  what&apos;s available now.
+                  One of one — it won&apos;t be back.
                 </p>
               </div>
             ) : comingSoon ? (
               <div className="rounded-xl border bg-muted/50 px-5 py-4">
                 <p className="font-semibold">Coming soon</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  This one is in the stockroom being photographed and priced.
-                  It isn&apos;t listed anywhere yet.
+                  Being photographed and priced. Not listed yet.
                 </p>
               </div>
             ) : (
@@ -118,8 +126,7 @@ export default async function ShopItemPage({
             )}
             {!sold && !comingSoon && (
               <p className="mt-3 text-sm text-muted-foreground">
-                You&apos;ll finish the purchase on {listing.platform} — with
-                its buyer protection. Nice Find never takes payment here.
+                Checkout and buyer protection on {listing.platform}.
               </p>
             )}
           </div>
@@ -140,7 +147,7 @@ export default async function ShopItemPage({
               <dd className="mt-0.5 font-medium">{listing.category}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Pickup</dt>
+              <dt className="text-muted-foreground">Delivery</dt>
               <dd className="mt-0.5 flex items-center gap-1 font-medium">
                 <MapPin className="size-3.5 text-muted-foreground" />
                 {listing.pickup}
