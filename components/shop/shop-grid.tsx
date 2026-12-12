@@ -60,10 +60,10 @@ export function ShopGrid({
   const [availability, setAvailability] = useState<Availability>("all");
 
   const listings = useMemo(() => initialListings ?? [], [initialListings]);
-  const categories = useMemo(
-    () => ["All", ...PUBLIC_CATEGORIES.filter((c) => listings.some((l) => l.category === c))],
-    [listings],
-  );
+  // All nine categories always show in the shop filter (Mitch, 12 Dec
+  // 2026) — the public site carries the full category system even when
+  // a category has nothing listed yet.
+  const categories = useMemo(() => ["All", ...PUBLIC_CATEGORIES], []);
   const decades = useMemo(
     () => ["All", ...PUBLIC_DECADES.filter((d) => listings.some((l) => l.decade === d))],
     [listings],
