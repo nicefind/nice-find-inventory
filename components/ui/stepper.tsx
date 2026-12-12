@@ -18,6 +18,8 @@ interface StepperProps {
   /** Steps that are complete (shown with a tick). */
   done?: number[];
   onStep?: (index: number) => void;
+  /** Steps the user may jump to. Defaults to done + current. */
+  reachable?: number[];
   className?: string;
 }
 
@@ -26,7 +28,7 @@ interface StepperProps {
  *  on phones. There is no stepper in the shadcn registry this app uses, so
  *  this is built in the same look and feel (same radius, borders, muted
  *  text, primary accent). */
-export function Stepper({ steps, current, done = [], onStep, className }: StepperProps) {
+export function Stepper({ steps, current, done = [], onStep, reachable, className }: StepperProps) {
   return (
     <ol
       className={cn(
@@ -38,7 +40,7 @@ export function Stepper({ steps, current, done = [], onStep, className }: Steppe
       {steps.map((step, i) => {
         const isDone = done.includes(i);
         const isCurrent = i === current;
-        const isClickable = Boolean(onStep) && (isDone || i <= current);
+        const isClickable = Boolean(onStep) && (reachable ? reachable.includes(i) : isDone || i <= current);
         return (
           <li key={step.id} className="flex min-w-0 flex-1 items-start">
             <button

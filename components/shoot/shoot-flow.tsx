@@ -874,7 +874,14 @@ export function ShootFlow(props: ShootFlowProps) {
         <Stepper
           steps={PHASES}
           current={phaseIdx}
-          done={PHASES.slice(0, phaseIdx).map((_, i) => i)}
+          done={
+            activeBatch.status === "draft"
+              ? PHASES.slice(0, phaseIdx).map((_, i) => i)
+              : [0, 1, ...(batchItems.length > 0 && batchItems.every((i) => i.approved) ? [2] : [])].filter(
+                  (i) => i !== phaseIdx,
+                )
+          }
+          reachable={activeBatch.status === "draft" ? [0, 1] : [0, 1, 2, 3]}
           onStep={(i) => setStageFor(PHASES[i].stage)}
         />
       </div>
@@ -1127,7 +1134,11 @@ export function ShootFlow(props: ShootFlowProps) {
             <Button variant="outline" onClick={() => setStageFor("upload")}>
               <ChevronLeft /> Back to upload
             </Button>
-            {!activeBatch.groupsConfirmed ? (
+            {activeBatch.status !== "draft" ? (
+              <Button onClick={() => setStageFor("review")}>
+                Back to review <ArrowRight />
+              </Button>
+            ) : !activeBatch.groupsConfirmed ? (
               <Button disabled={batchItems.length === 0} onClick={confirmGroups}>
                 <Check /> Confirm bundles look right
               </Button>

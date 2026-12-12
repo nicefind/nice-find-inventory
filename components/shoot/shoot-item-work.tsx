@@ -717,13 +717,19 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             </p>
           )}
           {selected.approved && <p className="text-xs font-medium text-emerald-600">Approved — in Stock</p>}
-          <Button
-            className="ml-auto"
-            disabled={!isReady(selected) || selected.approved}
-            onClick={() => void approveItem(selected)}
-          >
-            <BadgeCheck /> Approve &amp; next
-          </Button>
+          {items.length > 0 && items.every((i) => i.approved) ? (
+            <Button className="ml-auto" onClick={() => onStage("publish")}>
+              Go to Publish <ArrowRight />
+            </Button>
+          ) : (
+            <Button
+              className="ml-auto"
+              disabled={!isReady(selected) || selected.approved}
+              onClick={() => void approveItem(selected)}
+            >
+              <BadgeCheck /> Approve &amp; next
+            </Button>
+          )}
         </div>
       </div>
 
