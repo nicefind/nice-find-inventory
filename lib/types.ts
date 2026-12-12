@@ -1,21 +1,46 @@
+/** General categories (Mitch, 12 Dec 2026): what the thing IS. Era lives
+ *  in its own field, so no era or single-product names here. */
 export type Category =
-  | "Diecast"
-  | "80s/90s Toys"
-  | "80s/90s Books"
-  | "Pokémon Cards"
-  | "Tazos/Pogs"
-  | "Watches & Jewellery"
+  | "Toys & Figures"
+  | "Diecast & Models"
+  | "Trading Cards & Discs"
+  | "Books & Comics"
+  | "Games & Puzzles"
+  | "Film, TV & Music"
+  | "Home & Kitchen"
+  | "Fashion & Accessories"
   | "Other Vintage";
 
 export const CATEGORIES: Category[] = [
-  "Diecast",
-  "80s/90s Toys",
-  "80s/90s Books",
-  "Pokémon Cards",
-  "Tazos/Pogs",
-  "Watches & Jewellery",
+  "Toys & Figures",
+  "Diecast & Models",
+  "Trading Cards & Discs",
+  "Books & Comics",
+  "Games & Puzzles",
+  "Film, TV & Music",
+  "Home & Kitchen",
+  "Fashion & Accessories",
   "Other Vintage",
 ];
+
+/** Pre-12-Dec-2026 category names, mapped to the general set. Existing
+ *  Supabase rows keep their old value until next save; reading through
+ *  this helper means they display (and filter) correctly meanwhile. */
+const LEGACY_CATEGORIES: Record<string, Category> = {
+  Diecast: "Diecast & Models",
+  "80s/90s Toys": "Toys & Figures",
+  "80s/90s Books": "Books & Comics",
+  "Pokémon Cards": "Trading Cards & Discs",
+  "Tazos/Pogs": "Trading Cards & Discs",
+  "Watches & Jewellery": "Fashion & Accessories",
+  "Other Vintage": "Other Vintage",
+};
+
+export function normaliseCategory(value: unknown): Category {
+  if (typeof value !== "string") return "Other Vintage";
+  if ((CATEGORIES as string[]).includes(value)) return value as Category;
+  return LEGACY_CATEGORIES[value] ?? "Other Vintage";
+}
 
 export type ItemStatus =
   | "To photograph"

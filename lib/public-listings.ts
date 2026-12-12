@@ -1,3 +1,5 @@
+import type { Category } from "./types";
+
 // Public storefront data layer.
 //
 // This is the single source of truth for what the public Nice Find site
@@ -38,7 +40,7 @@ export interface PublicListing {
   description: string;
   /** Short factual bullets (what's in the box / set). */
   details: string[];
-  category: "Diecast" | "80s/90s Toys" | "80s/90s Books" | "Pokémon Cards" | "Tazos/Pogs" | "Other Vintage";
+  category: Category;
   /** Display era, e.g. "1985" or "2020". */
   era: string;
   /** Decade bucket used by the shop filter. */
@@ -80,7 +82,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Second black HJ One Tonner (duplicate)",
       "All in clear protector cases, mint cards",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "2020s",
     decade: "2020s",
     brand: "Oz Wheels",
@@ -118,7 +120,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "'38 Dodge Airflow — Agip, 5/5",
       "Complete box set, cards unopened",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "2020",
     decade: "2020s",
     brand: "Hot Wheels",
@@ -156,7 +158,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "'98 Toyota Altezza",
       "Complete in the box",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "2024",
     decade: "2020s",
     brand: "Hot Wheels",
@@ -187,7 +189,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Car and case in great condition",
       "No magazine",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "2006",
     decade: "2000s",
     brand: "Eaglemoss",
@@ -217,7 +219,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Back to the Future Part III Time Machine",
       "Original window box",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "Modern",
     decade: "Modern",
     brand: "Jada",
@@ -246,7 +248,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "2009 Nissan GT-R (R35) Ben Sopra",
       "Original window box",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "Modern",
     decade: "Modern",
     brand: "Jada",
@@ -274,7 +276,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "1985 Lanard Toys",
       "Check for box, bowls, red shovel and instructions",
     ],
-    category: "80s/90s Toys",
+    category: "Toys & Figures",
     era: "1985",
     decade: "1980s",
     brand: "Lanard Toys",
@@ -296,7 +298,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
     description:
       "Five vintage Coca-Cola toy yo-yos. Not listed anywhere yet — this one is coming soon.",
     details: ["5 x vintage Coca-Cola yo-yos"],
-    category: "80s/90s Toys",
+    category: "Toys & Figures",
     era: "1980s–90s",
     decade: "1980s",
     brand: "Coca-Cola",
@@ -330,7 +332,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "1980s Masters of the Universe (Mattel)",
       "Test product — buy on eBay",
     ],
-    category: "80s/90s Toys",
+    category: "Toys & Figures",
     era: "1980s",
     decade: "1980s",
     brand: "Mattel",
@@ -358,7 +360,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Hot Wheels Redline, loose",
       "Test product — buy on eBay",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "1968",
     decade: "1960s",
     brand: "Hot Wheels",
@@ -385,7 +387,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Carded vintage Tomica Datsun 240Z",
       "Test product — buy on eBay",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "1980s",
     decade: "1980s",
     brand: "Tomica",
@@ -413,7 +415,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Played condition",
       "Test product — sold, for testing the Sold state",
     ],
-    category: "Pokémon Cards",
+    category: "Trading Cards & Discs",
     era: "1999",
     decade: "1990s",
     brand: "Pokémon",
@@ -441,7 +443,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "1980s editions",
       "Test product — buy on eBay",
     ],
-    category: "80s/90s Books",
+    category: "Books & Comics",
     era: "1980s",
     decade: "1980s",
     brand: "Enid Blyton",
@@ -469,7 +471,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Incomplete",
       "Test product — buy on Depop",
     ],
-    category: "80s/90s Toys",
+    category: "Toys & Figures",
     era: "1980s",
     decade: "1980s",
     brand: "Hasbro",
@@ -497,7 +499,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "1970s",
       "Test product — buy on Depop",
     ],
-    category: "Diecast",
+    category: "Diecast & Models",
     era: "1970s",
     decade: "1970s",
     brand: "Matchbox",
@@ -523,7 +525,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "Sealed vintage Looney Tunes Tazos pack",
       "Test product — buy on Depop",
     ],
-    category: "Tazos/Pogs",
+    category: "Trading Cards & Discs",
     era: "1990s",
     decade: "1990s",
     brand: "Looney Tunes",
@@ -577,7 +579,7 @@ export const PUBLIC_LISTINGS: PublicListing[] = [
       "10 x 1990s Goosebumps books",
       "Test product — buy on Depop",
     ],
-    category: "80s/90s Books",
+    category: "Books & Comics",
     era: "1990s",
     decade: "1990s",
     brand: "Scholastic",
@@ -612,11 +614,14 @@ export function availableListings(): PublicListing[] {
 }
 
 export const PUBLIC_CATEGORIES: PublicListing["category"][] = [
-  "Diecast",
-  "80s/90s Toys",
-  "80s/90s Books",
-  "Pokémon Cards",
-  "Tazos/Pogs",
+  "Toys & Figures",
+  "Diecast & Models",
+  "Trading Cards & Discs",
+  "Books & Comics",
+  "Games & Puzzles",
+  "Film, TV & Music",
+  "Home & Kitchen",
+  "Fashion & Accessories",
   "Other Vintage",
 ];
 

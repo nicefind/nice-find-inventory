@@ -22,7 +22,7 @@
  */
 
 import type { Category, Item, PlatformName } from "./types";
-import { aud, emptyItem, emptyPlatforms } from "./types";
+import { aud, emptyItem, emptyPlatforms, normaliseCategory } from "./types";
 import { getSupabase } from "./supabase";
 import { compStats, lowestAccept, platformNets, suggestedList, FEE_PRESETS, type SoldComp, type PriceStrategy } from "./pricing";
 import { depopDescription, ebayDescription, marketplaceDescription, vintedDescription } from "./platformCopy";
@@ -554,7 +554,7 @@ export function fromShootItemRow(row: Record<string, unknown>): ShootItem {
     stage: validOr(row.stage, SHOOT_STAGES.map((s) => s.id), "identify"),
     ai,
     title: String(row.title ?? ""),
-    category: (String(row.category ?? "") as Category | "") || "",
+    category: row.category ? normaliseCategory(row.category) : "",
     eraBrand: String(row.era_brand ?? ""),
     condition: String(row.condition ?? ""),
     completeness: String(row.completeness ?? ""),
@@ -904,8 +904,8 @@ export function applyAiDraft(item: ShootItem, draft: AiDraftImport): ShootItem {
     ai.title = draft.title;
   }
   if (draft.category && !edited.has("category")) {
-    patch.category = draft.category as Category;
-    ai.category = draft.category as Category;
+    patch.category = normaliseCategory(draft.category);
+    ai.category = normaliseCategory(draft.category);
   }
   if (draft.eraBrand && !edited.has("eraBrand")) {
     patch.eraBrand = draft.eraBrand;

@@ -1,17 +1,36 @@
-import { BookOpen, Car, Gamepad2, Package, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  Car,
+  Clapperboard,
+  Gamepad2,
+  Layers,
+  Package,
+  Puzzle,
+  Shirt,
+  Sparkles,
+  UtensilsCrossed,
+} from "lucide-react";
 import type { PublicListing } from "@/lib/public-listings";
 import { cn } from "@/lib/utils";
 
 function categoryIcon(category: PublicListing["category"]) {
   switch (category) {
-    case "Diecast":
-      return Car;
-    case "80s/90s Toys":
-      return Gamepad2;
-    case "80s/90s Books":
-      return BookOpen;
-    case "Pokémon Cards":
+    case "Toys & Figures":
       return Sparkles;
+    case "Diecast & Models":
+      return Car;
+    case "Trading Cards & Discs":
+      return Layers;
+    case "Books & Comics":
+      return BookOpen;
+    case "Games & Puzzles":
+      return Puzzle;
+    case "Film, TV & Music":
+      return Clapperboard;
+    case "Home & Kitchen":
+      return UtensilsCrossed;
+    case "Fashion & Accessories":
+      return Shirt;
     default:
       return Package;
   }

@@ -24,6 +24,7 @@
 // appears within about a minute (first visit after the window).
 
 import { getSupabase } from "./supabase";
+import { normaliseCategory } from "./types";
 import {
   type PublicListing,
   type PublicPlatform,
@@ -49,15 +50,6 @@ interface ItemRow {
   status: string | null;
   created_at: string | null;
 }
-
-const CATEGORIES: PublicListing["category"][] = [
-  "Diecast",
-  "80s/90s Toys",
-  "80s/90s Books",
-  "Pokémon Cards",
-  "Tazos/Pogs",
-  "Other Vintage",
-];
 
 function slugify(text: string): string {
   return text
@@ -155,11 +147,9 @@ function toPublicListing(row: ItemRow): PublicListing | null {
     tagline: taglineFor(row),
     description: (row.description || "").trim() || row.title.trim(),
     details,
-    // Workbench has one category the shop does not ("Watches & Jewellery");
-    // anything unrecognised lands in Other Vintage rather than breaking.
-    category: CATEGORIES.includes(row.category as PublicListing["category"])
-      ? (row.category as PublicListing["category"])
-      : "Other Vintage",
+    // Legacy category names map to the general set; anything unknown
+    // lands in Other Vintage rather than breaking.
+    category: normaliseCategory(row.category),
     era: eraFor(eraBrand, row.title),
     decade: decadeFor(eraBrand, row.title),
     brand: brandFor(eraBrand),
