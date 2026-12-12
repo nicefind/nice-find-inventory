@@ -669,7 +669,7 @@ export function ShootFlow(props: ShootFlowProps) {
                     <div className="flex items-start justify-between gap-2">
                       <CardTitle className="text-base">{b.name}</CardTitle>
                       <Badge variant={b.status === "ready" || b.status === "done" ? "default" : "secondary"}>
-                        {BATCH_STATUS_LABEL[b.status]}
+                        {p.total > 0 && p.approved === p.total && b.status !== "done" ? "Ready to publish" : BATCH_STATUS_LABEL[b.status]}
                       </Badge>
                     </div>
                     <CardDescription>
@@ -763,7 +763,7 @@ export function ShootFlow(props: ShootFlowProps) {
           <h2 className="truncate text-xl font-semibold tracking-tight">{activeBatch.name}</h2>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <Badge variant={activeBatch.status === "ready" || activeBatch.status === "done" ? "default" : "secondary"}>
-              {BATCH_STATUS_LABEL[activeBatch.status]}
+              {progress && progress.total > 0 && progress.approved === progress.total && activeBatch.status !== "done" ? "Ready to publish" : BATCH_STATUS_LABEL[activeBatch.status]}
             </Badge>
             <span>
               {new Date(`${activeBatch.shootDate}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {progress?.total ?? 0} items · {progress?.approved ?? 0} approved ·{" "}

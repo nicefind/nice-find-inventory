@@ -964,8 +964,9 @@ export default function Home() {
   }
 
   const reviewCount = homeShootItems.filter(
-    (i) => i.workStatus === "waiting-review" || i.workStatus === "needs-call",
+    (i) => !i.approved && (i.workStatus === "waiting-review" || i.workStatus === "needs-call"),
   ).length;
+  const publishCount = homeShootItems.filter((i) => i.approved && i.workStatus !== "done").length;
   const activeBatches = homeBatches.filter((b) => b.status !== "done").length;
   const needsYou = [
     reviewCount > 0 && {
@@ -975,6 +976,15 @@ export default function Home() {
       count: reviewCount,
       icon: Flag,
       alert: true,
+      onClick: () => handleTabChange("shoot"),
+    },
+    publishCount > 0 && {
+      id: "publish",
+      label: "Ready to publish",
+      hint: "Approved — post them, then mark listed",
+      count: publishCount,
+      icon: Tag,
+      alert: false,
       onClick: () => handleTabChange("shoot"),
     },
     dashboard.ebayDrafts > 0 && {
