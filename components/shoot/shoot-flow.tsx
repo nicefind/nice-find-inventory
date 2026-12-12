@@ -630,7 +630,7 @@ export function ShootFlow(props: ShootFlowProps) {
           </Card>
         ) : (
           <div className="mt-6 grid max-w-5xl gap-4 sm:grid-cols-2 sm:gap-5">
-            {batches.map((b) => {
+            {[...batches].sort((a, b) => (a.status === "ready" ? 0 : a.status === "done" ? 2 : 1) - (b.status === "ready" ? 0 : b.status === "done" ? 2 : 1)).map((b) => {
               const p = batchProgress(b.id, shootItems);
               const covers = b.photoIds.slice(0, 4);
               return (
@@ -673,7 +673,7 @@ export function ShootFlow(props: ShootFlowProps) {
                       </Badge>
                     </div>
                     <CardDescription>
-                      {b.shootDate} · {b.photoIds.length} photos · {p.total} item{p.total === 1 ? "" : "s"} · {p.approved} approved
+                      {new Date(`${b.shootDate}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {b.photoIds.length} photos · {p.total} item{p.total === 1 ? "" : "s"} · {p.approved} approved
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-1 flex-col gap-3">
@@ -766,7 +766,7 @@ export function ShootFlow(props: ShootFlowProps) {
               {BATCH_STATUS_LABEL[activeBatch.status]}
             </Badge>
             <span>
-              {activeBatch.shootDate} · {progress?.total ?? 0} items · {progress?.approved ?? 0} approved ·{" "}
+              {new Date(`${activeBatch.shootDate}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {progress?.total ?? 0} items · {progress?.approved ?? 0} approved ·{" "}
               {progress?.published ?? 0} published
             </span>
           </p>
@@ -1238,6 +1238,8 @@ export function ShootFlow(props: ShootFlowProps) {
           </DialogHeader>
           <div className="grid gap-2 text-sm">
             <p><kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">J</kbd> / <kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">K</kbd> — next / previous item</p>
+            <p><kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">A</kbd> — approve &amp; next</p>
+            <p><kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">S</kbd> — skip item</p>
             <p><kbd className="rounded border px-1.5 py-0.5 font-mono text-xs">?</kbd> — this help</p>
           </div>
           <DialogFooter>

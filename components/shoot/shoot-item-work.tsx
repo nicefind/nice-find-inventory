@@ -521,11 +521,26 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
             <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.title.trim() && selected.category && selected.condition.trim() ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
-                  {selected.title.trim() && selected.category && selected.condition.trim() ? <Check className="size-3.5" /> : "2"}
-                </span>
-                2 · What is it?
-                {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
+                {(() => {
+                  const filled = Boolean(selected.title.trim() && selected.category && selected.condition.trim());
+                  const conflict =
+                    selected.ai.confidence !== null &&
+                    selected.ai.alternatives.some((a) => a.confidence > (selected.ai.confidence ?? 0));
+                  return (
+                    <>
+                      <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", filled && !conflict ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                        {filled && !conflict ? <Check className="size-3.5" /> : "2"}
+                      </span>
+                      2 · What is it?
+                      {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
+                      {conflict && (
+                        <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                          An alternative scored higher — check the pick
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </h3>
               {selected.ai.alternatives.length > 0 && (
                 <div className="grid gap-2">
@@ -693,7 +708,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         </div>
 
         {/* Decision bar — always in reach. */}
-        <div className="sticky bottom-16 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-background/95 p-3 ring-1 ring-foreground/10 backdrop-blur lg:bottom-4">
+        <div className="sticky bottom-16 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-background p-3 shadow-lg ring-1 ring-foreground/10 lg:bottom-4">
           <Button
             variant="outline"
             disabled={selectedIdx <= 0}
