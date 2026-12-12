@@ -120,8 +120,33 @@ export function ShopGrid({
 
   return (
     <div>
-      {/* Count + Filter button — the only filter UI visible by default */}
-      <div className="flex items-center justify-between gap-4">
+      {/* Mobile: swipeable category tabs, preset to All */}
+      <div
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:hidden [&::-webkit-scrollbar]:hidden"
+        role="tablist"
+        aria-label="Category"
+      >
+        {["All", ...PUBLIC_CATEGORIES].map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="tab"
+            aria-selected={category === c}
+            onClick={() => setCategory(c)}
+            className={cn(
+              "min-h-10 shrink-0 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors",
+              category === c
+                ? "border-foreground bg-foreground text-background"
+                : "text-muted-foreground",
+            )}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+
+      {/* Count + Filter button (desktop) */}
+      <div className="mt-3 flex items-center justify-between gap-4 sm:mt-0">
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "item" : "items"}
           {hasFilters && " matching"}
@@ -129,6 +154,7 @@ export function ShopGrid({
         <Button
           variant="outline"
           size="sm"
+          className="hidden sm:inline-flex"
           onClick={() => setFilterOpen((v) => !v)}
           aria-expanded={filterOpen}
           aria-controls="shop-filters"

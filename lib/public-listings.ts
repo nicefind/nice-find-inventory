@@ -640,10 +640,10 @@ export const PUBLIC_DECADES: PublicListing["decade"][] = [
 export function platformCta(platform: PublicPlatform): string {
   switch (platform) {
     case "eBay":
-      return "View on eBay";
+      return "Buy on eBay";
     case "Marketplace":
-      return "View on Facebook Marketplace";
+      return "Buy on Marketplace";
     case "Depop":
-      return "View on Depop";
+      return "Buy on Depop";
   }
 }

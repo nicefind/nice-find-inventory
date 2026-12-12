@@ -16,10 +16,10 @@ export default async function ShopHome() {
       {/* Hero — left-aligned on phones, centred from sm up */}
       <section className="mx-auto max-w-2xl px-4 pt-10 pb-8 text-left sm:px-6 sm:pt-14 sm:text-center">
         <h1 className="text-4xl leading-[1.05] font-bold tracking-tight sm:text-5xl">
-          Found, <span className="text-brand">not stocked.</span>
+          Collectable Curios. <span className="text-brand">Carefully curated.</span>
         </h1>
         <p className="mt-4 max-w-lg text-lg text-muted-foreground sm:mx-auto">
-          Vintage collectables. One of one.
+          Nice Find is a curated archive of vintage oddities, promotions, and nostalgic icons — sourced with care and ready to ship.
         </p>
       </section>
 

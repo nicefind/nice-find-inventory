@@ -17,15 +17,14 @@ export function ShopHeader() {
           />
           <span className="text-lg leading-none font-bold tracking-tight">
             nice find
-            <span className="block text-[11px] font-medium tracking-wide text-muted-foreground">
-              vintage collectables
-            </span>
           </span>
         </Link>
-        <nav className="ml-auto flex items-center gap-5 text-sm font-medium">
-          <Link href="/shop" className="hover:underline">Shop</Link>
-          <a href="https://www.instagram.com/nicefind.curio" target="_blank" rel="noreferrer" className="hover:underline">Instagram</a>
-        </nav>
+        <button
+          type="button"
+          className="ml-auto inline-flex min-h-10 items-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-85"
+        >
+          Find Request
+        </button>
       </div>
     </header>
   );
