@@ -1123,28 +1123,6 @@ export function ShootFlow(props: ShootFlowProps) {
 
       {/* ---------- Stages 3–5: Identify / Price / Review ---------- */}
       {(stage === "identify" || stage === "price" || stage === "review") && (
-        <>
-        {/* Review phase sub-steps — Identify is where photo cleanup
-            (crop + white balance) is checked before/after. */}
-        <div className="mt-4 flex flex-wrap gap-1" role="tablist" aria-label="Review steps">
-          {(
-            [
-              { id: "identify", label: "Identify & photos" },
-              { id: "price", label: "Price" },
-              { id: "review", label: "Review & approve" },
-            ] as const
-          ).map((sub) => (
-            <Button
-              key={sub.id}
-              size="sm"
-              variant={stage === sub.id ? "default" : "ghost"}
-              onClick={() => setStageFor(sub.id)}
-              aria-current={stage === sub.id || undefined}
-            >
-              {sub.label}
-            </Button>
-          ))}
-        </div>
         <ShootItemWork
           batch={activeBatch}
           items={batchItems}
@@ -1162,7 +1140,6 @@ export function ShootFlow(props: ShootFlowProps) {
           onMerge={mergeItem}
           onMovePhoto={movePhotoTo}
         />
-        </>
       )}
 
       {/* ---------- Stage 6: Publish / Export ---------- */}

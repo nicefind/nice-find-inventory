@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -113,6 +114,23 @@ export function ShootItemWork(props: ShootItemWorkProps) {
   const [cleaning, setCleaning] = useState(false);
   const [showAfter, setShowAfter] = useState(true);
   const [cleanupRotate, setCleanupRotate] = useState(0);
+  const [heroIdx, setHeroIdx] = useState(0);
+  useEffect(() => { setHeroIdx(0); }, [selectedId]);
+  // Triage keys: A approves, S skips (J/K move, handled by the parent).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (!selected) return;
+      if (e.key.toLowerCase() === "a" && isReady(selected) && !selected.approved) void approveItem(selected);
+      if (e.key.toLowerCase() === "s") {
+        const next = items.find((i) => !i.approved && i.id !== selected.id);
+        if (next) onSelect(next.id);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const selected = items.find((i) => i.id === selectedId) || items[0] || null;
   const selectedIdx = selected ? items.findIndex((i) => i.id === selected.id) : -1;
@@ -290,417 +308,18 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         </Alert>
       )}
 
-      {/* Exception queue — review is approving the ready, deciding the rest. */}
-      {stage === "review" && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 px-4 py-3 text-sm ring-1 ring-foreground/10">
-          <span className="tabular-nums">
-            <strong>{items.filter((i) => i.approved).length}</strong> approved
-          </span>
-          <span className="tabular-nums">
-            <strong>{items.filter((i) => !i.approved && isReady(i)).length}</strong> ready
-          </span>
-          <span className="tabular-nums">
-            <strong>{items.filter((i) => needsGroupingCall(i)).length}</strong> need your call
-          </span>
-          {items.some((i) => !i.approved && isReady(i)) && (
-            <Button
-              size="sm"
-              className="ml-auto"
-              onClick={async () => {
-                const ready = items.filter((i) => !i.approved && isReady(i));
-                for (const it of ready) await approveItem(it, true);
-                toast.success(`Approved ${ready.length} item${ready.length === 1 ? "" : "s"} — created in Stock`);
-                const next = items.find((i) => !i.approved && !ready.includes(i));
-                if (next) onSelect(next.id);
-              }}
-            >
-              <BadgeCheck /> Approve all ready ({items.filter((i) => !i.approved && isReady(i)).length})
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Item picker + Muse handover tools */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" disabled={selectedIdx <= 0} onClick={() => onSelect(items[selectedIdx - 1].id)} aria-label="Previous item">
-            <ChevronLeft />
-          </Button>
-          <span className="min-w-16 text-center text-sm font-medium tabular-nums">
-            {selectedIdx + 1} / {items.length}
-          </span>
-          <Button variant="outline" size="icon-sm" disabled={selectedIdx >= items.length - 1} onClick={() => onSelect(items[selectedIdx + 1].id)} aria-label="Next item">
-            <ArrowRight />
-          </Button>
-        </div>
-        <Badge variant="secondary">{ITEM_WORK_LABEL[selected.workStatus]}</Badge>
-        {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
-        {stage === "review" && items.some((i) => needsGroupingCall(i)) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const first = items.find((i) => needsGroupingCall(i));
-              if (first) onSelect(first.id);
-            }}
-          >
-            <Flag /> {items.filter((i) => needsGroupingCall(i)).length} need your call — review first
-          </Button>
-        )}
-        <div className="ml-auto flex flex-wrap gap-1">
-          <Button variant="ghost" size="sm" onClick={copySummaryForMuse}>
-            <ClipboardCopy /> Copy batch for Muse
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setShowImport(true)}>
-            <Wand2 /> Import AI drafts
-          </Button>
-        </div>
-      </div>
-
-      {/* ---------- Identify ---------- */}
-      {stage === "identify" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Photos</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor="photo-preset" className="text-sm">Preset</Label>
-                <Select value={selected.photoPreset} onValueChange={(v) => onUpdate(selected.id, { photoPreset: v as ShootItem["photoPreset"] })}>
-                  <SelectTrigger id="photo-preset" className="w-[170px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="white">Crisp white</SelectItem>
-                    <SelectItem value="near-white">Soft near-white</SelectItem>
-                    <SelectItem value="original">Keep original</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Button variant="outline" size="sm" onClick={() => setShowAfter((s) => !s)}>
-                  {showAfter ? "Show original" : "Show cleaned"}
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {selected.photoIds.map((pid, pi) => {
-                  const p = photoById.get(pid);
-                  if (!p) return null;
-                  const cleaned = selected.cleanedUrls[pid];
-                  const src = showAfter && cleaned ? cleaned : p.url;
-                  return (
-                    <span key={pid} className="relative overflow-hidden rounded-lg border">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={src} alt={`Photo ${pi + 1}`} className="aspect-square w-full object-cover" />
-                      {pi === 0 && <Badge className="absolute top-1 left-1 px-1 py-0 text-[10px]">Hero</Badge>}
-                      {pid === selected.anchorPhotoId && (
-                        <Badge variant="secondary" className="absolute bottom-1 left-1 px-1 py-0 text-[10px]">Bundle shot</Badge>
-                      )}
-                      {selected.photoState[pid] === "cleaned" && (
-                        <Badge variant="secondary" className="absolute right-1 bottom-1 px-1 py-0 text-[10px]">Cleaned</Badge>
-                      )}
-                      <span className="absolute bottom-1 left-1 flex gap-1">
-                        <Button size="icon-sm" variant="secondary" disabled={cleaning} onClick={() => void runCleanup(selected, pid)} aria-label="Clean up this photo" title="Clean up (light + white balance)">
-                          <Wand2 />
-                        </Button>
-                        {cleaned && (
-                          <Button size="icon-sm" variant="secondary" onClick={() => revertPhoto(selected, pid)} aria-label="Revert to original" title="Revert to original">
-                            <RotateCw className="rotate-180" />
-                          </Button>
-                        )}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Label htmlFor="rotate" className="shrink-0">Rotate before cleanup</Label>
-                <Select value={String(cleanupRotate)} onValueChange={(v) => setCleanupRotate(Number(v))}>
-                  <SelectTrigger id="rotate" className="w-[110px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="0">0°</SelectItem>
-                    <SelectItem value="90">90°</SelectItem>
-                    <SelectItem value="180">180°</SelectItem>
-                    <SelectItem value="270">270°</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Identify</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {selected.ai.alternatives.length > 0 && (
-                <div className="grid gap-2">
-                  <Label>AI alternatives</Label>
-                  {selected.ai.alternatives.map((alt, i) => (
-                    <Button
-                      key={i}
-                      variant={selected.title === alt.label ? "default" : "outline"}
-                      className="h-auto justify-between py-2 text-left"
-                      onClick={() => pickAlternative(selected, i)}
-                    >
-                      <span>
-                        <span className="block font-medium">{alt.label}</span>
-                        <span className="block text-xs text-muted-foreground">{alt.note}</span>
-                      </span>
-                      <span className="text-xs tabular-nums">{alt.confidence}%</span>
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {selected.ai.unsureAbout && (
-                <Alert>
-                  <Info className="size-4" />
-                  <AlertDescription>AI is unsure about: {selected.ai.unsureAbout}</AlertDescription>
-                </Alert>
-              )}
-              <div className="grid gap-2">
-                <Label htmlFor="shoot-title">Title {selected.ai.humanEdited.includes("title") ? <Badge variant="outline">Yours</Badge> : selected.ai.source === "ai" ? <Badge variant="secondary">AI</Badge> : null}</Label>
-                <Input id="shoot-title" value={selected.title} onChange={(e) => editField(selected, "title", e.target.value)} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <Label htmlFor="shoot-category">Category</Label>
-                  <Select value={selected.category || ""} onValueChange={(v) => editField(selected, "category", v)}>
-                    <SelectTrigger id="shoot-category">
-                      <SelectValue placeholder="Pick a category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CATEGORIES.map((c) => (
-                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="shoot-condition">Condition</Label>
-                  <Select value={selected.condition || ""} onValueChange={(v) => editField(selected, "condition", v)}>
-                    <SelectTrigger id="shoot-condition">
-                      <SelectValue placeholder="Pick a condition" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CONDITIONS.map((c) => (
-                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="shoot-era">Era / brand</Label>
-                <Input id="shoot-era" value={selected.eraBrand} onChange={(e) => editField(selected, "eraBrand", e.target.value)} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="shoot-complete">Completeness / what's included</Label>
-                <Input id="shoot-complete" value={selected.completeness} onChange={(e) => editField(selected, "completeness", e.target.value)} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="shoot-flaws">Flaws</Label>
-                <Textarea id="shoot-flaws" value={selected.flaws} onChange={(e) => editField(selected, "flaws", e.target.value)} rows={2} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <Label htmlFor="shoot-cost">What you paid ($)</Label>
-                  <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="shoot-weight">Weight (grams, for postage)</Label>
-                  <Input id="shoot-weight" type="number" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => onStage("group")}>Back to bundling</Button>
-                <Button onClick={() => onStage("price")}>Continue to price <ArrowRight /></Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ---------- Price ---------- */}
-      {stage === "price" && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Price</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Comps</TableHead>
-                    <TableHead>Median</TableHead>
-                    <TableHead>Suggested</TableHead>
-                    <TableHead>Your price</TableHead>
-                    <TableHead>Lowest accept</TableHead>
-                    <TableHead>Net (eBay)</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((it) => {
-                    const s = priceSummary(it);
-                    const ebayNet = platformNetsFor(it).find((n) => n.model.platform === "eBay");
-                    return (
-                      <TableRow key={it.id} className={cn(selectedId === it.id && "bg-muted/50")}>
-                        <TableCell className="max-w-48">
-                          <button type="button" className="text-left font-medium hover:underline" onClick={() => onSelect(it.id)}>
-                            {it.title || `Item ${items.indexOf(it) + 1}`}
-                          </button>
-                          <span className="block text-xs text-muted-foreground">{ITEM_WORK_LABEL[it.workStatus]}</span>
-                        </TableCell>
-                        <TableCell className="tabular-nums">{s.stats.count}</TableCell>
-                        <TableCell className="tabular-nums">{s.stats.median !== null ? aud(s.stats.median) : "—"}</TableCell>
-                        <TableCell className="tabular-nums">{s.suggested !== null ? aud(s.suggested) : "—"}</TableCell>
-                        <TableCell>
-                          <Input
-                            type="number"
-                            min="0"
-                            className="w-24"
-                            aria-label={`Price for ${it.title || "item"}`}
-                            value={it.price || ""}
-                            onChange={(e) => editField(it, "price", Number(e.target.value) || 0)}
-                          />
-                        </TableCell>
-                        <TableCell className="tabular-nums">{it.lowestAccept > 0 ? aud(it.lowestAccept) : "—"}</TableCell>
-                        <TableCell className={cn("tabular-nums", ebayNet && ebayNet.profit < 0 && "text-destructive font-medium")}>
-                          {ebayNet ? aud(ebayNet.net) : "—"}
-                        </TableCell>
-                        <TableCell>
-                          <Button variant="outline" size="sm" onClick={() => setPriceSheetId(it.id)}>Comps</Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-            {summary.stats.count > 0 && summary.stats.count < 5 && (
-              <Alert>
-                <TriangleAlert className="size-4" />
-                <AlertDescription>
-                  Only {summary.stats.count} comp{summary.stats.count === 1 ? "" : "s"} — thin evidence.
-                </AlertDescription>
-              </Alert>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => onStage("identify")}>Back to identify</Button>
-              <Button onClick={() => onStage("review")}>Continue to review <ArrowRight /></Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* ---------- Review ---------- */}
-      {stage === "review" && (
-        <div className="grid gap-4">
-          {/* Guided check — what to look at, in order, and what's left. */}
-          <Card className="gap-3">
-            <CardHeader className="pb-0">
-              <CardTitle className="text-base">
-                Check this item — {selected.title || "untitled item"}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1 pt-0">
-              {[
-                {
-                  n: 1,
-                  label: "Bundling",
-                  detail: needsGroupingCall(selected)
-                    ? "Agent wasn't sure these photos are one item — confirm below"
-                    : `${selected.photoIds.length} photos, one item`,
-                  done: !needsGroupingCall(selected),
-                  action: null as null | (() => void),
-                  actionLabel: "",
-                },
-                {
-                  n: 2,
-                  label: "Photos cleaned",
-                  detail:
-                    selected.photoIds.filter((pid) => selected.cleanedUrls[pid]).length > 0
-                      ? `${selected.photoIds.filter((pid) => selected.cleanedUrls[pid]).length} of ${selected.photoIds.length} cleaned — check before/after`
-                      : "None cleaned yet — crop + white balance",
-                  done:
-                    selected.photoIds.length > 0 &&
-                    selected.photoIds.every((pid) => selected.cleanedUrls[pid]),
-                  action: () => onStage("identify"),
-                  actionLabel: "Check photos",
-                },
-                {
-                  n: 3,
-                  label: "Identification",
-                  detail: [selected.title, selected.category, selected.condition]
-                    .filter(Boolean)
-                    .join(" · ") || "Not identified yet",
-                  done: Boolean(selected.title.trim() && selected.category && selected.condition.trim()),
-                  action: () => onStage("identify"),
-                  actionLabel: "Check ID",
-                },
-                {
-                  n: 4,
-                  label: "Price",
-                  detail:
-                    selected.price > 0
-                      ? `${aud(selected.price)}${selected.lowestAccept > 0 ? ` · lowest accept ${aud(selected.lowestAccept)}` : ""}`
-                      : "No price set",
-                  done: selected.price > 0,
-                  action: () => onStage("price"),
-                  actionLabel: "Check price",
-                },
-                {
-                  n: 5,
-                  label: "Listing copy",
-                  detail:
-                    selected.masterDescription.trim().length > 20
-                      ? "Description written — platform versions below"
-                      : "No description yet",
-                  done: selected.masterDescription.trim().length > 20,
-                  action: null,
-                  actionLabel: "",
-                },
-              ].map((step) => (
-                <div
-                  key={step.n}
-                  className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 last:border-b-0"
-                >
-                  <span
-                    className={cn(
-                      "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                      step.done
-                        ? "bg-emerald-600 text-white"
-                        : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-                    )}
-                  >
-                    {step.done ? <Check className="size-3.5" /> : step.n}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{step.label}</span>
-                    <span className="block truncate text-xs text-muted-foreground" title={step.detail}>
-                      {step.detail}
-                    </span>
-                  </span>
-                  {step.action && (
-                    <Button variant="outline" size="sm" onClick={step.action}>
-                      {step.actionLabel}
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <p className="pt-1 text-xs text-muted-foreground">
-                {isReady(selected)
-                  ? "All checks pass — approve on the right and it lands in Stock, ready to post."
-                  : `Still needed before approval: ${checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}.`}
-              </p>
-            </CardContent>
-          </Card>
-
-          {/* Item queue — tap any item; dots show where each one stands. */}
+      {/* ---------- Review: one item, one screen, one decision ---------- */}
+      <div className="grid gap-4">
+        {/* Queue header — where you are, what's left. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="text-sm font-medium tabular-nums">
+            Item {selectedIdx + 1} of {items.length}
+          </p>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {items.filter((i) => i.approved).length} approved ·{" "}
+            {items.filter((i) => !i.approved && isReady(i)).length} ready ·{" "}
+            {items.filter((i) => needsGroupingCall(i)).length} need your call
+          </p>
           <div className="flex flex-wrap gap-1.5" aria-label="Items in this batch">
             {items.map((it, i) => (
               <Button
@@ -709,6 +328,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 variant={it.id === selected.id ? "default" : "outline"}
                 onClick={() => onSelect(it.id)}
                 title={it.title || `Item ${i + 1}`}
+                aria-label={`Item ${i + 1}${it.approved ? ", approved" : needsGroupingCall(it) ? ", needs your call" : isReady(it) ? ", ready" : ""}`}
               >
                 <span
                   className={cn(
@@ -723,66 +343,144 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   )}
                 />
                 {i + 1}
-                {it.approved ? " · approved" : needsGroupingCall(it) ? " · your call" : isReady(it) ? " · ready" : ""}
               </Button>
             ))}
           </div>
+          {items.some((i) => !i.approved && isReady(i)) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              onClick={async () => {
+                const ready = items.filter((i) => !i.approved && isReady(i));
+                for (const it of ready) await approveItem(it, true);
+                toast.success(`Approved ${ready.length} item${ready.length === 1 ? "" : "s"} — created in Stock`);
+                const next = items.find((i) => !i.approved && !ready.includes(i));
+                if (next) onSelect(next.id);
+              }}
+            >
+              <BadgeCheck /> Approve all ready ({items.filter((i) => !i.approved && isReady(i)).length})
+            </Button>
+          )}
         </div>
-      )}
-      {stage === "review" && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Write &amp; review — {selected.title || "untitled item"}</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {/* Bundling FIRST — a bundling error must not cascade into a wrong listing. */}
-              <div className="grid gap-2 rounded-lg border p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium">1 · Bundling — check this first</p>
-                  {needsGroupingCall(selected) ? (
-                    <Badge variant="destructive">Needs your call</Badge>
-                  ) : (
-                    <Badge variant="outline">Bundling sure</Badge>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {selected.photoIds.map((pid, pi) => {
-                    const p = photoById.get(pid);
-                    if (!p) return null;
-                    const src = selected.cleanedUrls[pid] ?? p.url;
-                    return (
-                      <span key={pid} className="relative w-16 overflow-hidden rounded-md border">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={src} alt={`Photo ${pi + 1}`} className="aspect-square w-full object-cover" />
-                        {pi === 0 && <Badge className="absolute top-0.5 left-0.5 px-1 py-0 text-[10px]">Hero</Badge>}
-                        {pid === selected.anchorPhotoId && (
-                          <Badge variant="secondary" className="absolute bottom-0.5 left-0.5 px-1 py-0 text-[10px]">Bundle shot</Badge>
-                        )}
-                        {items.length > 1 && (
-                          <Select onValueChange={(targetId) => onMovePhoto(selected, pid, String(targetId))}>
-                            <SelectTrigger
-                              className="absolute right-0.5 bottom-0.5 size-5 p-0"
-                              aria-label="Move photo to another item"
-                            >
-                              <Move className="size-3" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {items
-                                .filter((i) => i.id !== selected.id)
-                                .map((other) => (
-                                  <SelectItem key={other.id} value={other.id}>
-                                    Item {items.indexOf(other) + 1}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
-                        )}
+        <Progress value={(items.filter((i) => i.approved).length / Math.max(items.length, 1)) * 100} />
+
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
+          {/* Photos — the evidence, always visible. */}
+          <div className="grid gap-3 lg:sticky lg:top-20">
+            <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
+              {selected.photoIds.length > 0 ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={
+                    showAfter
+                      ? (selected.cleanedUrls[selected.photoIds[Math.min(heroIdx, selected.photoIds.length - 1)]] ??
+                        photoById.get(selected.photoIds[Math.min(heroIdx, selected.photoIds.length - 1)])?.url)
+                      : photoById.get(selected.photoIds[Math.min(heroIdx, selected.photoIds.length - 1)])?.url
+                  }
+                  alt={selected.title || "Item photo"}
+                  className="h-full w-full object-contain p-4"
+                />
+              ) : (
+                <p className="text-sm text-neutral-400">No photos</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {selected.photoIds.map((pid, pi) => {
+                const p = photoById.get(pid);
+                if (!p) return null;
+                const src = showAfter ? (selected.cleanedUrls[pid] ?? p.url) : p.url;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => setHeroIdx(pi)}
+                    aria-label={`Show photo ${pi + 1}${selected.cleanedUrls[pid] ? ", cleaned" : ""}`}
+                    className={cn(
+                      "relative flex size-16 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 transition",
+                      pi === heroIdx ? "ring-2 ring-brand" : "ring-foreground/10 hover:ring-foreground/30",
+                    )}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
+                    {selected.cleanedUrls[pid] && (
+                      <span className="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                        <Check className="size-2.5" />
                       </span>
-                    );
-                  })}
-                </div>
+                    )}
+                  </button>
+                );
+              })}
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {selected.photoIds.filter((pid) => selected.cleanedUrls[pid]).length} of{" "}
+                {selected.photoIds.length} cleaned
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setShowAfter((v) => !v)}>
+                {showAfter ? "Show originals" : "Show cleaned"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={cleaning || selected.photoIds.length === 0}
+                onClick={async () => {
+                  for (const pid of selected.photoIds) {
+                    if (!selected.cleanedUrls[pid]) await runCleanup(selected, pid);
+                  }
+                }}
+              >
+                <Wand2 /> {cleaning ? "Cleaning…" : "Clean all photos"}
+              </Button>
+              {selected.photoIds[heroIdx] && selected.cleanedUrls[selected.photoIds[heroIdx]] && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => revertPhoto(selected, selected.photoIds[heroIdx])}
+                >
+                  <RotateCw className="rotate-180" /> Revert this photo
+                </Button>
+              )}
+            </div>
+            {selected.ai.unsureAbout && (
+              <Alert>
+                <Info className="size-4" />
+                <AlertDescription>Agent is unsure about: {selected.ai.unsureAbout}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          {/* Decisions — in the order you make them. */}
+          <div className="grid min-w-0 gap-4">
+            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                  {!needsGroupingCall(selected) ? <Check className="size-3.5" /> : "1"}
+                </span>
+                Is this one item?
+              </h3>
+              {needsGroupingCall(selected) ? (
                 <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      onUpdate(selected.id, { groupUnsure: false, groupConfidence: "high", workStatus: "waiting-review" });
+                      onLog(`You confirmed the bundling for “${selected.title || "untitled item"}”`, "you");
+                      toast.success("Bundling confirmed");
+                    }}
+                  >
+                    <Check /> Yes, one item
+                  </Button>
+                  <span className="text-sm text-muted-foreground">Agent wasn't sure — split or merge under More.</span>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {selected.photoIds.length} photo{selected.photoIds.length === 1 ? "" : "s"}, bundled as one item.
+                </p>
+              )}
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">More — split, merge, move a photo</summary>
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Select onValueChange={(v) => onSplit(selected, Number(v))}>
                     <SelectTrigger className="w-[170px]" aria-label="Split this item">
                       <Scissors className="size-4" />
@@ -800,139 +498,234 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       <SelectValue placeholder="Merge with…" />
                     </SelectTrigger>
                     <SelectContent>
-                      {items
-                        .filter((i) => i.id !== selected.id)
-                        .map((other) => (
-                          <SelectItem key={other.id} value={other.id}>
-                            Item {items.indexOf(other) + 1}
-                          </SelectItem>
-                        ))}
+                      {items.filter((i) => i.id !== selected.id).map((other) => (
+                        <SelectItem key={other.id} value={other.id}>Item {items.indexOf(other) + 1}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
-                  {needsGroupingCall(selected) ? (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        onUpdate(selected.id, { groupUnsure: false, groupConfidence: "high", workStatus: "waiting-review" });
-                        onLog(`You confirmed the bundling for “${selected.title || "untitled item"}”`, "you");
-                        toast.success("Bundling confirmed — this item can be approved now");
-                      }}
-                    >
-                      <Check /> Bundling looks right
-                    </Button>
-                  ) : (
+                  {!needsGroupingCall(selected) && (
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         onUpdate(selected.id, { groupUnsure: true, groupConfidence: "low", workStatus: "needs-call" });
-                        toast.success("Flagged — stays in “Needs your call” until you decide");
+                        toast.success("Flagged — stays in “Needs your call”");
                       }}
                     >
-                      <Flag /> Not sure about this bundle
+                      <Flag /> Not sure
                     </Button>
                   )}
                 </div>
-                <Input
-                  value={selected.groupNote}
-                  onChange={(e) => onUpdate(selected.id, { groupNote: e.target.value })}
-                  aria-label="Bundling note"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="master-desc">Master description</Label>
-                <Textarea
-                  id="master-desc"
-                  rows={5}
-                  value={selected.masterDescription}
-                  onChange={(e) => editField(selected, "masterDescription", e.target.value)}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const copy = generateAllCopy(selected, MARKETPLACE_PICKUP);
-                    onUpdate(selected.id, { copy });
-                    toast.success("All four platform versions generated");
-                  }}
-                >
-                  <Wand2 /> Generate all four listings
-                </Button>
-              </div>
-              <Tabs value={reviewPlatform} onValueChange={(v) => setReviewPlatform(v as ShootPlatform)}>
-                <TabsList className="flex flex-wrap">
-                  {PLATFORM_TABS.map((p) => (
-                    <TabsTrigger key={p} value={p}>{p}</TabsTrigger>
-                  ))}
-                </TabsList>
-                {PLATFORM_TABS.map((p) => (
-                  <TabsContent key={p} value={p} className="grid gap-2">
-                    <div className="flex items-center justify-between">
-                      <Label htmlFor={`copy-${p}`}>{p} listing {selected.copyEdited[p] ? <Badge variant="outline">Yours</Badge> : selected.copy[p] ? <Badge variant="secondary">AI</Badge> : null}</Label>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          void copyText(selected.copy[p] || "").then((ok) => ok && toast.success(`${p} copy copied`));
-                        }}
-                      >
-                        <ClipboardCopy /> Copy
-                      </Button>
-                    </div>
-                    <Textarea
-                      id={`copy-${p}`}
-                      rows={8}
-                      value={selected.copy[p]}
-                      onChange={(e) => {
-                        onUpdate(selected.id, {
-                          copy: { ...selected.copy, [p]: e.target.value },
-                          copyEdited: { ...selected.copyEdited, [p]: true },
-                        });
-                      }}
-                    />
-                  </TabsContent>
-                ))}
-              </Tabs>
-            </CardContent>
-          </Card>
+              </details>
+            </section>
 
-          <Card className="h-fit lg:sticky lg:top-20">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Ready to approve?</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {checks.map((c) => (
-                <p key={c.id} className="flex items-start gap-2 text-sm">
-                  {c.done ? <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />}
-                  <span>
-                    <span className="font-medium">{c.label}</span>
-                    {!c.done && <span className="block text-xs text-muted-foreground">{c.hint}</span>}
-                  </span>
-                </p>
-              ))}
-              <div className="mt-2 grid gap-2">
-                <Button
-                  disabled={!isReady(selected) || selected.approved}
-                  onClick={() => void approveItem(selected)}
-                >
-                  <BadgeCheck /> {selected.approved ? "Approved — in Stock" : "Approve & create in Stock"}
-                </Button>
-                {!isReady(selected) && (
-                  <p className="text-xs text-muted-foreground">
-                    Waiting on: {checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}.
-                  </p>
-                )}
-                <Button variant="outline" onClick={() => onStage("price")}>Back to price</Button>
-                <Button variant="outline" onClick={() => onStage("publish")}>
-                  Go to publish <ArrowRight />
-                </Button>
+            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.title.trim() && selected.category && selected.condition.trim() ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                  {selected.title.trim() && selected.category && selected.condition.trim() ? <Check className="size-3.5" /> : "2"}
+                </span>
+                What is it?
+                {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
+              </h3>
+              {selected.ai.alternatives.length > 0 && (
+                <div className="grid gap-2">
+                  {selected.ai.alternatives.map((alt, i) => (
+                    <Button
+                      key={i}
+                      variant={selected.title === alt.label ? "default" : "outline"}
+                      className="h-auto justify-between py-2 text-left"
+                      onClick={() => pickAlternative(selected, i)}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{alt.label}</span>
+                        <span className="block truncate text-xs opacity-70">{alt.note}</span>
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums">{alt.confidence}%</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <div className="grid gap-1.5">
+                <Label htmlFor="shoot-title">Title</Label>
+                <Input id="shoot-title" value={selected.title} onChange={(e) => editField(selected, "title", e.target.value)} />
               </div>
-            </CardContent>
-          </Card>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="shoot-category">Category</Label>
+                  <Select value={selected.category || ""} onValueChange={(v) => editField(selected, "category", v)}>
+                    <SelectTrigger id="shoot-category"><SelectValue placeholder="Pick" /></SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="shoot-condition">Condition</Label>
+                  <Select value={selected.condition || ""} onValueChange={(v) => editField(selected, "condition", v)}>
+                    <SelectTrigger id="shoot-condition"><SelectValue placeholder="Pick" /></SelectTrigger>
+                    <SelectContent>
+                      {CONDITIONS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">More details</summary>
+                <div className="mt-3 grid gap-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="shoot-era">Era / brand</Label>
+                    <Input id="shoot-era" value={selected.eraBrand} onChange={(e) => editField(selected, "eraBrand", e.target.value)} />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="shoot-complete">Completeness / what's included</Label>
+                    <Input id="shoot-complete" value={selected.completeness} onChange={(e) => editField(selected, "completeness", e.target.value)} />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="shoot-flaws">Flaws</Label>
+                    <Textarea id="shoot-flaws" value={selected.flaws} onChange={(e) => editField(selected, "flaws", e.target.value)} rows={2} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="shoot-cost">Paid ($)</Label>
+                      <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="shoot-weight">Weight (g)</Label>
+                      <Input id="shoot-weight" type="number" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} />
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </section>
+
+            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                  {selected.price > 0 ? <Check className="size-3.5" /> : "3"}
+                </span>
+                Price
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="shoot-price">Asking ($)</Label>
+                  <Input id="shoot-price" type="number" min="0" value={selected.price || ""} onChange={(e) => editField(selected, "price", Number(e.target.value) || 0)} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="shoot-floor">Lowest accept ($)</Label>
+                  <Input id="shoot-floor" type="number" min="0" value={selected.lowestAccept || ""} onChange={(e) => editField(selected, "lowestAccept", Number(e.target.value) || 0)} />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span className="tabular-nums">
+                  {summary.stats.count > 0
+                    ? `${summary.stats.count} sold comps · median ${summary.stats.median !== null ? aud(summary.stats.median) : "—"}${summary.suggested !== null ? ` · suggested ${aud(summary.suggested)}` : ""}`
+                    : "No sold comps yet"}
+                </span>
+                <Button variant="outline" size="sm" onClick={() => setPriceSheetId(selected.id)}>Comps</Button>
+                {summary.suggested !== null && summary.suggested !== selected.price && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      onUpdate(selected.id, { price: summary.suggested ?? selected.price, lowestAccept: summary.floor ?? selected.lowestAccept });
+                      toast.success(`Price set to ${aud(summary.suggested ?? 0)}`);
+                    }}
+                  >
+                    Use suggested
+                  </Button>
+                )}
+              </div>
+            </section>
+
+            <section className="grid gap-3 rounded-2xl p-5 ring-1 ring-foreground/10">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                  {selected.masterDescription.trim().length > 20 ? <Check className="size-3.5" /> : "4"}
+                </span>
+                Listing copy
+              </h3>
+              <Textarea
+                id="master-desc"
+                aria-label="Master description"
+                rows={4}
+                value={selected.masterDescription}
+                onChange={(e) => editField(selected, "masterDescription", e.target.value)}
+              />
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">Platform versions</summary>
+                <div className="mt-3 grid gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-fit"
+                    onClick={() => {
+                      const copy = generateAllCopy(selected, MARKETPLACE_PICKUP);
+                      onUpdate(selected.id, { copy });
+                      toast.success("All four platform versions generated");
+                    }}
+                  >
+                    <Wand2 /> Generate all four
+                  </Button>
+                  <Tabs value={reviewPlatform} onValueChange={(v) => setReviewPlatform(v as ShootPlatform)}>
+                    <TabsList className="flex flex-wrap">
+                      {PLATFORM_TABS.map((p) => <TabsTrigger key={p} value={p}>{p}</TabsTrigger>)}
+                    </TabsList>
+                    {PLATFORM_TABS.map((p) => (
+                      <TabsContent key={p} value={p} className="grid gap-2">
+                        <Textarea
+                          aria-label={`${p} listing`}
+                          rows={6}
+                          value={selected.copy[p]}
+                          onChange={(e) =>
+                            onUpdate(selected.id, {
+                              copy: { ...selected.copy, [p]: e.target.value },
+                              copyEdited: { ...selected.copyEdited, [p]: true },
+                            })
+                          }
+                        />
+                      </TabsContent>
+                    ))}
+                  </Tabs>
+                </div>
+              </details>
+            </section>
+          </div>
         </div>
-      )}
+
+        {/* Decision bar — always in reach. */}
+        <div className="sticky bottom-16 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-background/95 p-3 ring-1 ring-foreground/10 backdrop-blur lg:bottom-4">
+          <Button
+            variant="outline"
+            disabled={selectedIdx <= 0}
+            onClick={() => onSelect(items[selectedIdx - 1].id)}
+          >
+            <ChevronLeft /> Prev
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              const next = items.find((i, idx) => idx > selectedIdx && !i.approved) ?? items.find((i) => !i.approved && i.id !== selected.id);
+              if (next) onSelect(next.id);
+              else toast.info("Nothing left unapproved");
+            }}
+          >
+            Skip
+          </Button>
+          {!isReady(selected) && !selected.approved && (
+            <p className="text-xs text-muted-foreground">
+              Waiting on: {checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}
+            </p>
+          )}
+          {selected.approved && <p className="text-xs font-medium text-emerald-600">Approved — in Stock</p>}
+          <Button
+            className="ml-auto"
+            disabled={!isReady(selected) || selected.approved}
+            onClick={() => void approveItem(selected)}
+          >
+            <BadgeCheck /> Approve &amp; next
+          </Button>
+        </div>
+      </div>
 
       {/* ---------- Price comps drawer ---------- */}
       <Sheet open={priceSheetId !== null} onOpenChange={(open) => { if (!open) setPriceSheetId(null); }}>
