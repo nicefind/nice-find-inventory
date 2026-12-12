@@ -457,7 +457,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           {/* Decisions — in the order you make them. */}
           <div className="grid min-w-0 gap-4">
             <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {!needsGroupingCall(selected) ? <Check className="size-3.5" /> : "1"}
                 </span>
@@ -524,7 +524,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             </section>
 
             <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 {(() => {
                   const filled = Boolean(selected.title.trim() && selected.category && selected.condition.trim());
                   const conflict =
@@ -552,7 +552,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     <Button
                       key={i}
                       variant={selected.title === alt.label ? "default" : "outline"}
-                      className="h-auto justify-between py-2 text-left"
+                      className="h-auto w-full min-w-0 justify-between py-2 text-left whitespace-normal"
                       onClick={() => pickAlternative(selected, i)}
                     >
                       <span className="min-w-0">
@@ -572,7 +572,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-category">Category</Label>
                   <Select value={selected.category || ""} onValueChange={(v) => editField(selected, "category", v)}>
-                    <SelectTrigger id="shoot-category"><SelectValue placeholder="Pick" /></SelectTrigger>
+                    <SelectTrigger id="shoot-category" className="w-full min-w-0"><SelectValue placeholder="Pick" /></SelectTrigger>
                     <SelectContent>
                       {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                     </SelectContent>
@@ -581,7 +581,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-condition">Condition</Label>
                   <Select value={selected.condition || ""} onValueChange={(v) => editField(selected, "condition", v)}>
-                    <SelectTrigger id="shoot-condition"><SelectValue placeholder="Pick" /></SelectTrigger>
+                    <SelectTrigger id="shoot-condition" className="w-full min-w-0"><SelectValue placeholder="Pick" /></SelectTrigger>
                     <SelectContent>
                       {CONDITIONS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                     </SelectContent>
@@ -618,7 +618,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             </section>
 
             <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.price > 0 ? <Check className="size-3.5" /> : "3"}
                 </span>
@@ -657,7 +657,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             </section>
 
             <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.masterDescription.trim().length > 20 ? <Check className="size-3.5" /> : "4"}
                 </span>
