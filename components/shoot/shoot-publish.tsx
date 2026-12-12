@@ -65,6 +65,14 @@ function cellBadge(status: string) {
   }
 }
 
+/** A listing link is mandatory to mark listed (Mitch, 12 Dec 2026) —
+ *  it is what puts the item in the public shop. Accept pasted links
+ *  with or without the scheme. */
+function isListingUrl(value: string): boolean {
+  const v = value.trim();
+  return v.length > 3 && !/\s/.test(v) && v.includes(".");
+}
+
 export function ShootPublish(props: ShootPublishProps) {
   const { batch, items, photoById, stockItems, onUpdate, onStage, onSendEbayDraft, onPublishEbay, onLog, onBatchUpdate } = props;
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -112,6 +120,7 @@ export function ShootPublish(props: ShootPublishProps) {
   }
 
   function markListed(item: ShootItem, platform: ShootPlatform, url = "") {
+    if (!isListingUrl(url)) return;
     onUpdate(item.id, {
       platforms: { ...item.platforms, [platform]: { status: "listed", url, error: "", updatedAt: new Date().toISOString() } },
       workStatus: "done",
@@ -240,11 +249,11 @@ export function ShootPublish(props: ShootPublishProps) {
                 )}
               </div>
               <div className="grid gap-1.5 border-t pt-4">
-                <Label htmlFor="listing-url">Listing URL (optional)</Label>
+                <Label htmlFor="listing-url">Listing URL</Label>
                 <Input id="listing-url" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="Paste after posting — shows in the public shop" />
+                  placeholder="Paste the listing link — required to mark listed" />
                 <div className="mt-1 flex flex-wrap gap-2">
-                  <Button disabled={selected.platforms[platform].status === "listed"}
+                  <Button disabled={selected.platforms[platform].status === "listed" || !isListingUrl(urlDraft)}
                     onClick={() => markListed(selected, platform, urlDraft.trim())}>
                     <Check /> {selected.platforms[platform].status === "listed" ? `Listed on ${platform}` : `Mark listed on ${platform}`}
                   </Button>
@@ -252,6 +261,9 @@ export function ShootPublish(props: ShootPublishProps) {
                     <Download /> Pack (.md)
                   </Button>
                 </div>
+                {!isListingUrl(urlDraft) && selected.platforms[platform].status !== "listed" && (
+                  <p className="text-xs text-muted-foreground">Paste the listing link to mark it listed — it’s what puts the item in the public shop.</p>
+                )}
                 {!linked(selected) && (
                   <p className="text-xs text-amber-700 dark:text-amber-300">Not in Stock yet — approve it in Review to create the Stock item.</p>
                 )}
