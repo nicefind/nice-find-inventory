@@ -219,3 +219,24 @@ create policy "Anon delete item-photos"
   on storage.objects for delete
   to anon
   using (bucket_id = 'item-photos');
+
+-- Find Requests: public form submissions (shop /find-request).
+create table if not exists public.find_requests (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  name text not null,
+  email text not null,
+  phone text not null default '',
+  looking_for text not null,
+  category text not null default '',
+  condition text not null default 'Any',
+  max_price numeric,
+  details text not null default '',
+  status text not null default 'open'
+);
+alter table public.find_requests enable row level security;
+drop policy if exists "Allow all for anon" on public.find_requests;
+create policy "Allow all for anon" on public.find_requests for all to anon using (true) with check (true);
+grant select, insert, update, delete on public.find_requests to anon;
+grant select, insert, update, delete on public.find_requests to authenticated;
+grant all on public.find_requests to service_role;

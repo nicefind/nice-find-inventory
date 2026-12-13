@@ -19,12 +19,12 @@ export function ShopHeader() {
             nice find
           </span>
         </Link>
-        <button
-          type="button"
+        <Link
+          href="/shop/find-request"
           className="ml-auto inline-flex min-h-10 items-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-85"
         >
           Find Request
-        </button>
+        </Link>
       </div>
     </header>
   );
