@@ -1100,7 +1100,7 @@ export default function Home() {
   ).length;
   const publishCount = homeShootItems.filter((i) => i.approved && i.workStatus !== "done").length;
   const activeBatches = homeBatches.filter((b) => b.status !== "done").length;
-  const openFindRequestsCount = findRequests.filter((r) => r.status === "open").length;
+  const openFindRequestsCount = findRequests.filter((r) => r.status === "open" || r.status === "awaiting-payment").length;
   const needsYou = [
     openFindRequestsCount > 0 && {
       id: "find-requests",
@@ -1183,7 +1183,7 @@ export default function Home() {
     alert: boolean;
     onClick: () => void;
   }[];
-  const openFindRequests = findRequests.filter((r) => r.status === "open");
+  const openFindRequests = findRequests.filter((r) => r.status === "open" || r.status === "awaiting-payment");
   async function setFindRequestStatus(id: string, status: string) {
     setFindRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
     const supabase = getSupabase();
@@ -2052,10 +2052,22 @@ export default function Home() {
                       {new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}
                     </p>
                     {r.details && <p className="text-sm text-muted-foreground">{r.details}</p>}
-                    <div className="mt-1 flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "found")}>
-                        Found it
-                      </Button>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {r.status === "awaiting-payment" ? (
+                        <>
+                          <Badge className="bg-brand text-brand-foreground">Found — awaiting payment</Badge>
+                          <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "paid")}>
+                            Paid
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => void setFindRequestStatus(r.id, "open")}>
+                            Back to open
+                          </Button>
+                        </>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "awaiting-payment")}>
+                          Found it
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" onClick={() => void setFindRequestStatus(r.id, "closed")}>
                         Close
                       </Button>
