@@ -1,4 +1,4 @@
-/** General categories (Mitch, 12 Dec 2026): what the thing IS. Era lives
+/** General categories (Mitch, 12 Dec 2026; narrowed to eight 14 Dec — Home & Kitchen dropped): what the thing IS. Era lives
  *  in its own field, so no era or single-product names here. */
 export type Category =
   | "Toys & Figures"
@@ -7,7 +7,6 @@ export type Category =
   | "Books & Comics"
   | "Games & Puzzles"
   | "Film, TV & Music"
-  | "Home & Kitchen"
   | "Fashion & Accessories"
   | "Other Vintage";
 
@@ -18,7 +17,6 @@ export const CATEGORIES: Category[] = [
   "Books & Comics",
   "Games & Puzzles",
   "Film, TV & Music",
-  "Home & Kitchen",
   "Fashion & Accessories",
   "Other Vintage",
 ];
@@ -33,6 +31,7 @@ const LEGACY_CATEGORIES: Record<string, Category> = {
   "Pokémon Cards": "Trading Cards & Discs",
   "Tazos/Pogs": "Trading Cards & Discs",
   "Watches & Jewellery": "Fashion & Accessories",
+  "Home & Kitchen": "Other Vintage",
   "Other Vintage": "Other Vintage",
 };
 

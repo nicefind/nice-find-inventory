@@ -8,7 +8,6 @@ import {
   Puzzle,
   Shirt,
   Sparkles,
-  UtensilsCrossed,
 } from "lucide-react";
 import type { PublicListing } from "@/lib/public-listings";
 import { cn } from "@/lib/utils";
@@ -27,8 +26,6 @@ function categoryIcon(category: PublicListing["category"]) {
       return Puzzle;
     case "Film, TV & Music":
       return Clapperboard;
-    case "Home & Kitchen":
-      return UtensilsCrossed;
     case "Fashion & Accessories":
       return Shirt;
     default:

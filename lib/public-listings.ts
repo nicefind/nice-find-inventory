@@ -620,7 +620,6 @@ export const PUBLIC_CATEGORIES: PublicListing["category"][] = [
   "Books & Comics",
   "Games & Puzzles",
   "Film, TV & Music",
-  "Home & Kitchen",
   "Fashion & Accessories",
   "Other Vintage",
 ];
