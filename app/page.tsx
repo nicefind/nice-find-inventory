@@ -370,6 +370,9 @@ export default function Home() {
   // owns the real state; this refreshes whenever Home is shown.
   const [homeBatches, setHomeBatches] = useState<ShootBatch[]>([]);
   const [homeShootItems, setHomeShootItems] = useState<ShootItem[]>([]);
+  const [findRequests, setFindRequests] = useState<
+    { id: string; created_at: string; name: string; email: string; phone: string; looking_for: string; category: string; condition: string; max_price: number | null; details: string; status: string }[]
+  >([]);
   const [activePlatform, setActivePlatform] = useState<PlatformName>("eBay");
   const [heroIndex, setHeroIndex] = useState(0);
   useEffect(() => {
@@ -467,6 +470,14 @@ export default function Home() {
       if (cancelled) return;
       setHomeBatches(batches ?? loadBatches());
       setHomeShootItems(shootItems ?? loadShootItems());
+      const supabase = getSupabase();
+      if (supabase) {
+        const { data } = await supabase
+          .from("find_requests")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!cancelled && data) setFindRequests(data as typeof findRequests);
+      }
     })();
     return () => {
       cancelled = true;
@@ -1089,7 +1100,17 @@ export default function Home() {
   ).length;
   const publishCount = homeShootItems.filter((i) => i.approved && i.workStatus !== "done").length;
   const activeBatches = homeBatches.filter((b) => b.status !== "done").length;
+  const openFindRequestsCount = findRequests.filter((r) => r.status === "open").length;
   const needsYou = [
+    openFindRequestsCount > 0 && {
+      id: "find-requests",
+      label: "Find Requests",
+      hint: "People hunting — check against your stock and sourcing",
+      count: openFindRequestsCount,
+      icon: Search,
+      alert: true,
+      onClick: () => document.getElementById("find-requests")?.scrollIntoView({ behavior: "smooth" }),
+    },
     reviewCount > 0 && {
       id: "review",
       label: "Ready for your review",
@@ -1162,6 +1183,12 @@ export default function Home() {
     alert: boolean;
     onClick: () => void;
   }[];
+  const openFindRequests = findRequests.filter((r) => r.status === "open");
+  async function setFindRequestStatus(id: string, status: string) {
+    setFindRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+    const supabase = getSupabase();
+    if (supabase) await supabase.from("find_requests").update({ status }).eq("id", id);
+  }
   const pipeline = [
     {
       label: "Shooting",
@@ -2002,6 +2029,42 @@ export default function Home() {
               )}
             </CardContent>
           </Card>
+
+          {openFindRequests.length > 0 && (
+            <Card id="find-requests" className="scroll-mt-24">
+              <CardHeader>
+                <CardTitle>Find Requests</CardTitle>
+                <CardDescription>Open requests from the shop form, newest first.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 pt-0">
+                {openFindRequests.map((r) => (
+                  <div key={r.id} className="grid gap-1 border-b pb-4 last:border-b-0 last:pb-0">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+                      <span className="min-w-0 flex-1 text-sm font-semibold">{r.looking_for}</span>
+                      {r.max_price !== null && (
+                        <span className="shrink-0 text-sm font-semibold tabular-nums">up to {aud(Number(r.max_price))}</span>
+                      )}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {r.name} · <a className="underline-offset-2 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>
+                      {r.phone ? ` · ${r.phone}` : ""}
+                      {r.category ? ` · ${r.category}` : ""} · {r.condition} condition ·{" "}
+                      {new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}
+                    </p>
+                    {r.details && <p className="text-sm text-muted-foreground">{r.details}</p>}
+                    <div className="mt-1 flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "found")}>
+                        Found it
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => void setFindRequestStatus(r.id, "closed")}>
+                        Close
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Pipeline — where stock sits between shot and sold. */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
