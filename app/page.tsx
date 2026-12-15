@@ -2042,14 +2042,17 @@ export default function Home() {
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
                       <span className="min-w-0 flex-1 text-sm font-semibold">{r.looking_for}</span>
                       {r.max_price !== null && (
-                        <span className="shrink-0 text-sm font-semibold tabular-nums">up to {aud(Number(r.max_price))}</span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums">up to ${Number(r.max_price).toLocaleString("en-AU", { maximumFractionDigits: 0 })}</span>
                       )}
                     </div>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm break-words text-muted-foreground">
                       {r.name} · <a className="underline-offset-2 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>
                       {r.phone ? ` · ${r.phone}` : ""}
-                      {r.category ? ` · ${r.category}` : ""} · {r.condition} condition ·{" "}
-                      {new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {[r.category, `${r.condition} condition`, new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                     {r.details && <p className="text-sm text-muted-foreground">{r.details}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
