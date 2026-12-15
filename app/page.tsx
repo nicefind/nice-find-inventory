@@ -2013,14 +2013,14 @@ export default function Home() {
                   <Button
                     key={row.id}
                     variant="outline"
-                    className={`h-auto w-full justify-between py-3 ${row.id === "publish" ? "border-brand/50 bg-brand/5 hover:bg-brand/10" : ""}`}
+                    className={`h-auto w-full min-w-0 justify-between py-3 whitespace-normal ${row.id === "publish" ? "border-brand/50 bg-brand/5 hover:bg-brand/10" : ""}`}
                     onClick={row.onClick}
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex min-w-0 items-center gap-2.5">
                       <row.icon className={`size-4 ${row.id === "publish" ? "text-brand" : "text-muted-foreground"}`} />
-                      <span className="text-left">
+                      <span className="min-w-0 text-left">
                         <span className="block font-medium">{row.label}</span>
-                        <span className="block text-xs font-normal text-muted-foreground">{row.hint}</span>
+                        <span className="block text-xs font-normal break-words text-muted-foreground">{row.hint}</span>
                       </span>
                     </span>
                     <Badge variant={row.alert ? "default" : "secondary"} className={row.id === "publish" ? "bg-brand text-brand-foreground" : undefined}>{row.count}</Badge>
