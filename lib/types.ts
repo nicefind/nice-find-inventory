@@ -41,19 +41,16 @@ export function normaliseCategory(value: unknown): Category {
   return LEGACY_CATEGORIES[value] ?? "Other Vintage";
 }
 
-export type ItemStatus =
-  | "To photograph"
-  | "To list"
-  | "Listed"
-  | "Sold"
-  | "Watching";
+/** Item state is derived from platform states (29 Dec 2026 redesign) —
+ *  never set by hand in the UI. Stored on the row so the shop feed and
+ *  other readers keep working. Legacy "Watching" rows derive through. */
+export type ItemStatus = "To photograph" | "To list" | "Listed" | "Sold";
 
 export const ITEM_STATUSES: ItemStatus[] = [
   "To photograph",
   "To list",
   "Listed",
   "Sold",
-  "Watching",
 ];
 
 export type PlatformName = "eBay" | "Marketplace" | "Depop";
@@ -77,6 +74,10 @@ export interface PlatformInfo {
   status: PlatformStatus;
   listedDate: string;
   url: string;
+  /** Sold on another platform — this listing still needs taking down. */
+  needsTakedown?: boolean;
+  /** Date part of this bundle sold; the listing may promise more than remains. */
+  staleSince?: string;
 }
 
 export type Platforms = Record<PlatformName, PlatformInfo>;
@@ -116,6 +117,34 @@ export interface Item {
   ebayOfferId: string;
   /** "" = no draft, "draft" = draft on eBay (not live), "published" = live on eBay. */
   ebayDraftStatus: "" | "draft" | "published";
+  /** Set when this sold record came out of a bundle item (partial sale).
+   *  Persisted inside the platforms jsonb under "_meta" — no schema change. */
+  parentId?: string;
+  /** Cost genuinely unknown (partial-bundle sale): profit reads "—",
+   *  never a fake margin. Persisted in platforms "_meta" too. */
+  costUnknown?: boolean;
+}
+
+/** The one truth for where an item sits. Platform states decide;
+ *  legacy stored status only breaks ties for pre-redesign rows. */
+export function deriveItemStatus(item: Item): ItemStatus {
+  const states = PLATFORM_NAMES.map((p) => item.platforms[p]?.status);
+  if (states.includes("Sold") || item.status === "Sold") return "Sold";
+  if (states.includes("Listed")) return "Listed";
+  if (
+    (item.photos.length > 0 && item.askingPrice > 0) ||
+    item.status === "To list" ||
+    item.status === "Listed"
+  )
+    return "To list";
+  return "To photograph";
+}
+
+/** Copy with status replaced by the derived value — every save path
+ *  runs through this so stored status can never disagree. */
+export function withDerivedStatus(item: Item): Item {
+  const status = deriveItemStatus(item);
+  return status === item.status ? item : { ...item, status };
 }
 
 export function newItemId(): string {
@@ -159,6 +188,12 @@ export function realisedProfit(item: Item): number {
   return (item.soldPrice || 0) - (item.cost || 0) - (item.postage || 0) - (item.fees || 0);
 }
 
+/** Profit, or null when cost is unknown (partial-bundle sale) — sums skip
+ *  nulls, screens show "—" instead of pretending the lot was all margin. */
+export function itemProfit(item: Item): number | null {
+  return item.costUnknown ? null : realisedProfit(item);
+}
+
 /** Money you would make if it sold at the asking price. */
 export function potentialProfit(item: Item): number {
   return (item.askingPrice || 0) - (item.cost || 0) - (item.postage || 0) - (item.fees || 0);
@@ -199,7 +234,7 @@ export function earliestListedDate(item: Item): string | null {
 
 /** True if the item has been listed for 30+ days and is still listed. */
 export function isStale(item: Item, now = new Date()): boolean {
-  if (item.status !== "Listed") return false;
+  if (deriveItemStatus(item) !== "Listed") return false;
   const first = earliestListedDate(item);
   if (!first) return false;
   const listed = new Date(first);
