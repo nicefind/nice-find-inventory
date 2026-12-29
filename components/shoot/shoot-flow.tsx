@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Stepper } from "@/components/ui/stepper";
+import { PhotoDropzone } from "@/components/photo-dropzone";
 import { getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "@/lib/supabase";
 import { resizeImageFile } from "@/lib/images";
 import { newLibraryId, type Item, type LibraryPhoto } from "@/lib/types";
@@ -63,7 +64,6 @@ import {
   loadShootItemsFromSupabase,
   migrateLocalShootToSupabase,
   newActivity,
-  newShootId,
   parseAiDrafts,
   saveBatches,
   saveShootItems,
@@ -80,14 +80,18 @@ interface ShootFlowProps {
   library: LibraryPhoto[];
   onLibraryChange: (photos: LibraryPhoto[]) => void;
   saveItem: (item: Item) => Promise<boolean>;
-  patchItem: (id: string, patch: Partial<Item>) => void;
-  onSendEbayDraft: (item: Item) => Promise<void>;
-  onPublishEbay: (item: Item) => void;
+  /** Routing (#9): batch + stage live in the hash, owned by the page. */
+  routeBatchId: string | null;
+  routeStage: ShootStageId;
+  onRoute: (batchId: string | null, stage: ShootStageId, replace?: boolean) => void;
+  /** Header/Home/Stock "New shoot" (#10): create + land on Upload in one tap. */
+  pendingNewShoot: boolean;
+  onPendingNewShootConsumed: () => void;
 }
 
 
 export function ShootFlow(props: ShootFlowProps) {
-  const { items, library, onLibraryChange, saveItem, patchItem, onSendEbayDraft, onPublishEbay } = props;
+  const { items, library, onLibraryChange, saveItem, routeBatchId, routeStage, onRoute, pendingNewShoot, onPendingNewShootConsumed } = props;
   // Shoot state lives in Supabase whenever it is configured (see
   // lib/shoot.ts) and starts empty until the first load lands — never
   // seeded from localStorage, or an empty state could overwrite the
@@ -100,8 +104,7 @@ export function ShootFlow(props: ShootFlowProps) {
   const shootSyncFailed = useRef(false);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [stage, setStage] = useState<ShootStageId>("setup");
-  const [showSetup, setShowSetup] = useState(false);
-  const [setupDraft, setSetupDraft] = useState(() => emptyShootBatch());
+  const [deleteBatchFor, setDeleteBatchFor] = useState<ShootBatch | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -110,7 +113,6 @@ export function ShootFlow(props: ShootFlowProps) {
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // Load shoot state once. Supabase first; on first load with Supabase
   // available, any batches/items still in this device's localStorage are
@@ -222,6 +224,42 @@ export function ShootFlow(props: ShootFlowProps) {
   );
 
   const activeBatch = batches.find((b) => b.id === activeBatchId) || null;
+
+  // Hash -> state (#9). A bad batch id falls back to the batch list,
+  // never a blank screen; draft batches can't deep-link past Bundle.
+  useEffect(() => {
+    if (!shootLoaded) return;
+    if (!routeBatchId) {
+      if (activeBatchId) setActiveBatchId(null);
+      return;
+    }
+    const batch = batches.find((b) => b.id === routeBatchId);
+    if (!batch) {
+      onRoute(null, "upload", true);
+      return;
+    }
+    if (activeBatchId !== batch.id) setActiveBatchId(batch.id);
+    const landed =
+      batch.status === "draft" &&
+      (routeStage === "identify" || routeStage === "price" || routeStage === "review" || routeStage === "publish")
+        ? "group"
+        : routeStage;
+    if (stage !== landed) setStage(landed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shootLoaded, routeBatchId, routeStage, batches.length]);
+
+  // One-tap New shoot from header/Home/Stock (#10).
+  useEffect(() => {
+    if (!shootLoaded || !pendingNewShoot) return;
+    onPendingNewShootConsumed();
+    const batch = emptyShootBatch();
+    setBatches((prev) => [batch, ...prev]);
+    setActiveBatchId(batch.id);
+    setStage("upload");
+    setSelectedItemId(null);
+    onRoute(batch.id, "upload");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shootLoaded, pendingNewShoot]);
   const batchItems = useMemo(
     () => shootItems.filter((i) => i.batchId === activeBatchId),
     [shootItems, activeBatchId],
@@ -259,7 +297,10 @@ export function ShootFlow(props: ShootFlowProps) {
         return;
       }
       setStage(next);
-      if (activeBatchId) updateBatch(activeBatchId, { stage: next });
+      if (activeBatchId) {
+        updateBatch(activeBatchId, { stage: next });
+        onRoute(activeBatchId, next);
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     [activeBatch, activeBatchId, updateBatch],
@@ -277,16 +318,23 @@ export function ShootFlow(props: ShootFlowProps) {
         : saved;
     setStage(landed);
     setSelectedItemId(null);
+    onRoute(batch.id, landed);
   }
 
+  /** One tap, defaults filled, land on Upload (#10). Name/date stay
+   *  editable on the Upload screen — no setup form up front. */
   function createBatch() {
-    const draft = { ...setupDraft, name: setupDraft.name.trim() || `Shoot — ${setupDraft.shootDate}` };
-    setBatches((prev) => [draft, ...prev]);
-    setActiveBatchId(draft.id);
+    const batch = emptyShootBatch();
+    setBatches((prev) => [batch, ...prev]);
+    setActiveBatchId(batch.id);
     setStage("upload");
-    setShowSetup(false);
-    setSetupDraft(emptyShootBatch());
-    toast.success(`Batch “${draft.name}” created — upload your photos`);
+    setSelectedItemId(null);
+    onRoute(batch.id, "upload");
+  }
+
+  /** Any bundle mutation invalidates the confirmation (#6). */
+  function invalidateGroups() {
+    if (activeBatch?.groupsConfirmed) updateBatch(activeBatch.id, { groupsConfirmed: false });
   }
 
   function logToBatch(batchId: string, text: string, actor: "you" | "nice-agent" | "system") {
@@ -316,6 +364,7 @@ export function ShootFlow(props: ShootFlowProps) {
     logToBatch(activeBatch.id, `You handed over ${count} item${count === 1 ? "" : "s"} — Nice Agent will identify, clean photos, price and write listings`, "you");
     setShowHandover(false);
     setStage("identify");
+    onRoute(activeBatch.id, "identify");
     toast.success("Handed over — Nice Agent has the batch. Nothing for you to do until it's ready for review.");
   }
 
@@ -333,6 +382,7 @@ export function ShootFlow(props: ShootFlowProps) {
     setBatches(nextBatches);
     persistShootNow(nextBatches, shootItems);
     setStage("group");
+    onRoute(activeBatch.id, "group");
     logToBatch(activeBatch.id, "You took the batch back", "you");
     toast.success("Batch is yours again — edit it, then hand it over when ready.");
   }
@@ -381,6 +431,7 @@ export function ShootFlow(props: ShootFlowProps) {
     if (applied > 0 && nextItems.every((it) => it.ai.source === "ai" && it.title.trim())) {
       updateBatch(activeBatch.id, { status: "ready", stage: "review" });
       setStage("review");
+      onRoute(activeBatch.id, "review");
       logToBatch(activeBatch.id, "All items drafted — batch is ready for your review", "nice-agent");
     }
   }
@@ -404,6 +455,7 @@ export function ShootFlow(props: ShootFlowProps) {
   /** Mark a photo as the anchor (bundle) shot: the whole bundle together,
    *  first. Individual close-ups after it clearly belong to that bundle. */
   function markAnchor(item: ShootItem, photoId: string) {
+    invalidateGroups();
     const photos = [...item.photoIds];
     const idx = photos.indexOf(photoId);
     if (idx > 0) {
@@ -415,6 +467,7 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   function toggleUnsure(item: ShootItem) {
+    invalidateGroups();
     const unsure = !item.groupUnsure;
     updateShootItem(item.id, {
       groupUnsure: unsure,
@@ -425,10 +478,25 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   function deleteBatch(batch: ShootBatch) {
+    const batchSnapshot = batch;
+    const itemsSnapshot = shootItems.filter((i) => i.batchId === batch.id);
     setBatches((prev) => prev.filter((b) => b.id !== batch.id));
     setShootItems((prev) => prev.filter((i) => i.batchId !== batch.id));
-    if (activeBatchId === batch.id) setActiveBatchId(null);
-    toast.success("Batch deleted");
+    if (activeBatchId === batch.id) {
+      setActiveBatchId(null);
+      onRoute(null, "upload");
+    }
+    setDeleteBatchFor(null);
+    toast.success(`Batch “${batch.name}” deleted`, {
+      duration: 10000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setBatches((prev) => [batchSnapshot, ...prev.filter((b) => b.id !== batchSnapshot.id)]);
+          setShootItems((prev) => [...prev, ...itemsSnapshot]);
+        },
+      },
+    });
   }
 
   /** Bulk upload into the batch AND the Photo Library (the library is
@@ -466,6 +534,7 @@ export function ShootFlow(props: ShootFlowProps) {
     }
     setUploading(false);
     if (added.length > 0) {
+      invalidateGroups();
       onLibraryChange([...added, ...library]);
       updateBatch(activeBatch.id, { photoIds: [...activeBatch.photoIds, ...added.map((p) => p.id)] });
       // Upload always starts one photo = one item. Bundling happens in the
@@ -488,6 +557,7 @@ export function ShootFlow(props: ShootFlowProps) {
   }, [activeBatch, batchItems]);
 
   function splitItem(item: ShootItem, atIndex: number) {
+    invalidateGroups();
     if (atIndex <= 0 || atIndex >= item.photoIds.length) return;
     const first = item.photoIds.slice(0, atIndex);
     const second = item.photoIds.slice(atIndex);
@@ -501,6 +571,7 @@ export function ShootFlow(props: ShootFlowProps) {
    *  directly below it. The other item's photos join this one, and the
    *  other item is removed. */
   function mergeItem(item: ShootItem, targetId: string) {
+    invalidateGroups();
     const target = batchItems.find((i) => i.id === targetId);
     if (!target || target.id === item.id) return;
     const targetNo = batchItems.findIndex((i) => i.id === target.id) + 1;
@@ -512,6 +583,7 @@ export function ShootFlow(props: ShootFlowProps) {
   /** Move one photo from this item into any other item. If the photo was
    *  the item's only photo, the empty item is removed. */
   function movePhotoTo(item: ShootItem, photoId: string, targetId: string) {
+    invalidateGroups();
     const target = batchItems.find((i) => i.id === targetId);
     if (!target || target.id === item.id || !item.photoIds.includes(photoId)) return;
     const targetNo = batchItems.findIndex((i) => i.id === target.id) + 1;
@@ -533,6 +605,7 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   function movePhoto(item: ShootItem, photoId: string, dir: -1 | 1 | "first" | "unassign") {
+    invalidateGroups();
     const photos = [...item.photoIds];
     const idx = photos.indexOf(photoId);
     if (idx < 0) return;
@@ -553,19 +626,26 @@ export function ShootFlow(props: ShootFlowProps) {
   }
 
   function assignPhoto(itemId: string, photoId: string) {
+    invalidateGroups();
     updateShootItem(itemId, { photoIds: [...(batchItems.find((i) => i.id === itemId)?.photoIds ?? []), photoId] });
   }
 
   function deleteShootItem(item: ShootItem) {
+    invalidateGroups();
     setShootItems((prev) => prev.filter((i) => i.id !== item.id));
     if (selectedItemId === item.id) setSelectedItemId(null);
-    toast.success("Draft item removed (photos stay in the library)");
+    toast.success("Draft item removed (photos stay in the library)", {
+      duration: 10000,
+      action: { label: "Undo", onClick: () => setShootItems((prev) => [...prev, item]) },
+    });
   }
 
   /* ---------- keyboard shortcuts ---------- */
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      const typing = e.target as HTMLElement | null;
+      if (typing && (typing.tagName === "INPUT" || typing.tagName === "TEXTAREA" || typing.tagName === "SELECT" || typing.isContentEditable)) return;
       if (e.key === "?" && !e.metaKey && !e.ctrlKey) {
         setShowShortcuts(true);
         return;
@@ -602,13 +682,8 @@ export function ShootFlow(props: ShootFlowProps) {
           <p className="text-sm text-muted-foreground">
             {batches.length} batch{batches.length === 1 ? "" : "es"}
           </p>
-          <Button
-            onClick={() => {
-              setSetupDraft(emptyShootBatch());
-              setShowSetup(true);
-            }}
-          >
-            <Plus /> New shoot batch
+          <Button onClick={createBatch}>
+            <Plus /> New shoot
           </Button>
         </div>
 
@@ -617,13 +692,7 @@ export function ShootFlow(props: ShootFlowProps) {
             <CardContent className="py-10 text-center">
               <Camera className="mx-auto size-8 text-muted-foreground" />
               <p className="mt-3 font-medium">No shoot batches yet</p>
-              <Button
-                className="mt-4"
-                onClick={() => {
-                  setSetupDraft(emptyShootBatch());
-                  setShowSetup(true);
-                }}
-              >
+              <Button className="mt-4" onClick={createBatch}>
                 <Plus /> Start your first batch
               </Button>
             </CardContent>
@@ -634,27 +703,20 @@ export function ShootFlow(props: ShootFlowProps) {
               const p = batchProgress(b.id, shootItems);
               const covers = b.photoIds.slice(0, 4);
               return (
-                <Card
-                  key={b.id}
-                  className="flex cursor-pointer flex-col overflow-hidden p-0 transition-shadow hover:shadow-md"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Open batch ${b.name}`}
-                  onClick={() => openBatch(b)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      openBatch(b);
-                    }
-                  }}
-                >
-                  <div className="grid grid-cols-4 gap-0.5 bg-white">
+                <Card key={b.id} className="flex min-w-0 flex-col overflow-hidden p-0 transition-shadow hover:shadow-md">
+                  <button
+                    type="button"
+                    aria-label={`Open batch ${b.name}`}
+                    onClick={() => openBatch(b)}
+                    className="min-w-0 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                  <div className="grid grid-cols-4 gap-0.5 bg-muted">
                     {covers.length > 0 ? (
                       covers.map((pid) => {
                         const photo = photoById.get(pid);
                         return photo ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img key={pid} src={photo.url} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+                          <img key={pid} src={photo.url} alt="" loading="lazy" className="aspect-square w-full bg-white object-cover" />
                         ) : (
                           <span key={pid} className="aspect-square w-full bg-muted" />
                         );
@@ -676,61 +738,42 @@ export function ShootFlow(props: ShootFlowProps) {
                       {new Date(`${b.shootDate}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {b.photoIds.length} photos · {p.total} item{p.total === 1 ? "" : "s"} · {p.approved} approved
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="flex flex-1 flex-col gap-3">
+                  <CardContent className="grid gap-3">
                     <Progress value={p.total ? (p.approved / p.total) * 100 : 0} />
-                    <div className="mt-auto flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 text-sm font-medium">
-                        Open batch <ArrowRight className="size-4" />
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="ml-auto"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteBatch(b);
-                        }}
-                        aria-label={`Delete batch ${b.name}`}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
+                    <span className="inline-flex items-center gap-1 text-sm font-medium">
+                      Open batch <ArrowRight className="size-4" />
+                    </span>
                   </CardContent>
+                  </button>
+                  <div className="mt-auto flex items-center justify-end px-2 pb-2">
+                    <Button
+                      variant="ghost"
+                      className="min-h-11 min-w-11"
+                      onClick={() => setDeleteBatchFor(b)}
+                      aria-label={`Delete batch ${b.name}`}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
                 </Card>
               );
             })}
           </div>
         )}
 
-        <Dialog open={showSetup} onOpenChange={setShowSetup}>
-          <DialogContent>
+        <Dialog open={deleteBatchFor !== null} onOpenChange={(open) => !open && setDeleteBatchFor(null)}>
+          <DialogContent className="w-full max-w-[calc(100%-1rem)] min-w-0 sm:max-w-sm">
             <DialogHeader>
-              <DialogTitle>New shoot batch</DialogTitle>
+              <DialogTitle className="min-w-0 break-words">Delete batch “{deleteBatchFor?.name}”?</DialogTitle>
             </DialogHeader>
-            <div className="grid gap-4 py-2">
-              <div className="grid gap-2">
-                <Label htmlFor="batch-name">Batch name</Label>
-                <Input
-                  id="batch-name"
-                  value={setupDraft.name}
-                  onChange={(e) => setSetupDraft({ ...setupDraft, name: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="batch-date">Shoot date</Label>
-                <Input
-                  id="batch-date"
-                  type="date"
-                  value={setupDraft.shootDate}
-                  onChange={(e) => setSetupDraft({ ...setupDraft, shootDate: e.target.value })}
-                />
-              </div>
-            </div>
+            <p className="text-sm break-words text-muted-foreground">
+              Its draft items go too. Photos stay in the library. You can undo straight after.
+            </p>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowSetup(false)}>
-                Cancel
+              <Button variant="outline" onClick={() => setDeleteBatchFor(null)}>Cancel</Button>
+              <Button variant="destructive" onClick={() => deleteBatchFor && deleteBatch(deleteBatchFor)}>
+                Delete batch
               </Button>
-              <Button onClick={createBatch}>Start shooting</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -756,7 +799,7 @@ export function ShootFlow(props: ShootFlowProps) {
   return (
     <section className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => setActiveBatchId(null)}>
+        <Button variant="ghost" size="sm" onClick={() => { setActiveBatchId(null); onRoute(null, "upload"); }}>
           <ArrowLeft /> All batches
         </Button>
         <div className="min-w-0">
@@ -797,13 +840,15 @@ export function ShootFlow(props: ShootFlowProps) {
                 </p>
               )}
             </div>
-            <Button
-              className="ml-auto"
-              disabled={!canHandOver(activeBatch, batchItems)}
-              onClick={() => setShowHandover(true)}
-            >
-              <Handshake /> Hand over to Nice Agent
-            </Button>
+            {stage !== "group" && (
+              <Button
+                className="ml-auto whitespace-normal"
+                disabled={!canHandOver(activeBatch, batchItems)}
+                onClick={() => setShowHandover(true)}
+              >
+                <Handshake /> Hand over to Nice Agent
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : null}
@@ -893,49 +938,51 @@ export function ShootFlow(props: ShootFlowProps) {
             <CardTitle className="text-base">Upload photos</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="grid gap-2">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+              <div className="grid gap-1.5">
+                <Label htmlFor="batch-name">Batch name</Label>
+                <Input
+                  id="batch-name"
+                  value={activeBatch.name}
+                  onChange={(e) => updateBatch(activeBatch.id, { name: e.target.value })}
+                  className="min-w-0"
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="batch-date">Shoot date</Label>
+                <Input
+                  id="batch-date"
+                  type="date"
+                  value={activeBatch.shootDate}
+                  onChange={(e) => updateBatch(activeBatch.id, { shootDate: e.target.value })}
+                  className="min-w-0"
+                />
+              </div>
+            </div>
+            <div className="grid gap-1.5">
               <Label htmlFor="batch-note">Shoot note</Label>
               <Input
                 id="batch-note"
                 value={activeBatch.batchNote}
                 onChange={(e) => updateBatch(activeBatch.id, { batchNote: e.target.value })}
+                className="min-w-0"
               />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="shoot-upload">Add photos to this batch</Label>
-              <label
-                htmlFor="shoot-upload"
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  void handleBatchFiles(e.dataTransfer.files);
-                }}
-                className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed px-4 py-8 text-center transition-colors hover:bg-muted/50"
-              >
-                <Camera className="size-7 text-muted-foreground" />
-                <span className="text-sm font-medium">Tap to add photos, or drop them here</span>
-                <span className="text-xs text-muted-foreground">Shoot on white · hero bundle shot first</span>
-              </label>
-              <Input className="sr-only"
-                ref={fileRef}
-                id="shoot-upload"
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => {
-                  void handleBatchFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-              {uploading && (
-                <div className="grid gap-1">
-                  <Progress value={uploadProgress.total ? (uploadProgress.done / uploadProgress.total) * 100 : 0} />
-                  <p className="text-sm text-muted-foreground tabular-nums">
-                    Uploading {uploadProgress.done} / {uploadProgress.total}…
-                  </p>
-                </div>
-              )}
-            </div>
+            <PhotoDropzone
+              id="shoot-upload"
+              label="Tap to add photos, or drop them here"
+              hint="Shoot on white · hero bundle shot first"
+              uploading={uploading}
+              onFiles={(files) => void handleBatchFiles(files)}
+            />
+            {uploading && (
+              <div className="grid gap-1">
+                <Progress value={uploadProgress.total ? (uploadProgress.done / uploadProgress.total) * 100 : 0} />
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  Uploading {uploadProgress.done} / {uploadProgress.total}…
+                </p>
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">
               {activeBatch.photoIds.length} photo{activeBatch.photoIds.length === 1 ? "" : "s"} in this batch ·{" "}
               {batchItems.length} draft item{batchItems.length === 1 ? "" : "s"} so far
@@ -945,9 +992,10 @@ export function ShootFlow(props: ShootFlowProps) {
                 const p = photoById.get(id);
                 if (!p) return null;
                 return (
-                  <span key={id} className="relative overflow-hidden rounded-lg border">
+                  <span key={id} className="relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted">
+                    <Camera className="size-6 text-muted-foreground/50" aria-hidden />
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.url} alt="Batch photo" loading="lazy" className="aspect-square w-full object-cover" />
+                    <img src={p.url} alt="Batch photo" loading="lazy" className="absolute inset-0 h-full w-full bg-white object-cover" />
                   </span>
                 );
               })}
@@ -1002,6 +1050,7 @@ export function ShootFlow(props: ShootFlowProps) {
                       const bundle = emptyShootItem(activeBatch.id, unassignedIds);
                       bundle.anchorPhotoId = unassignedIds[0];
                       bundle.groupConfidence = "high";
+                      invalidateGroups();
                       setShootItems((prev) => [...prev, bundle]);
                       logToBatch(activeBatch.id, `You bundled ${unassignedIds.length} unassigned photos into one item`, "you");
                       toast.success("Unassigned photos bundled into one item");
@@ -1040,53 +1089,66 @@ export function ShootFlow(props: ShootFlowProps) {
                       const p = photoById.get(pid);
                       if (!p) return null;
                       return (
-                        <span key={pid} className={cn("relative w-20 overflow-hidden rounded-md border", pid === item.anchorPhotoId && "ring-2 ring-brand")}>
+                        <span key={pid} className={cn("relative w-28 overflow-hidden rounded-md border bg-muted", pid === item.anchorPhotoId && "ring-2 ring-brand")}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={p.url} alt={`Photo ${pi + 1}`} className="aspect-square w-full object-cover" />
                           {pi === 0 && (
                             <Badge className="absolute top-0.5 left-0.5 px-1 py-0 text-[10px]">Hero</Badge>
                           )}
-                          <Button
-                            size="icon-sm"
-                            variant="secondary"
-                            className="absolute top-1 right-1 size-8"
-                            onClick={() => markAnchor(item, pid)}
-                            title="Mark as the bundle shot (whole lot together, first)"
-                            aria-label="Mark as bundle shot"
-                          >
-                            <Package className="size-3" />
-                          </Button>
-                          {batchItems.length > 1 && (
-                            <Select onValueChange={(targetId) => movePhotoTo(item, pid, String(targetId))}>
-                              <SelectTrigger
-                                className="absolute right-1 bottom-1 size-8 p-0"
-                                aria-label="Move photo to another item"
+                          <span className="absolute inset-x-0 bottom-0 flex flex-wrap gap-1 bg-black/55 p-1">
+                            {pi > 0 && (
+                              <button
+                                type="button"
+                                className="inline-flex min-h-11 items-center rounded-md bg-white/90 px-2 text-xs font-medium text-black"
+                                onClick={() => movePhoto(item, pid, "first")}
+                                aria-label={`Make photo ${pi + 1} the hero`}
                               >
-                                <Move className="size-3" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {batchItems
-                                  .filter((i) => i.id !== item.id)
-                                  .map((other) => (
-                                    <SelectItem key={other.id} value={other.id}>
-                                      Item {batchItems.indexOf(other) + 1}
-                                    </SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
-                          )}
+                                Hero
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-md bg-white/90 px-2 text-xs font-medium text-black"
+                              onClick={() => markAnchor(item, pid)}
+                              aria-label="Mark as the bundle shot (whole lot together, first)"
+                              title="Bundle shot — whole lot together, first"
+                            >
+                              <Package className="size-3.5" /> Bundle shot
+                            </button>
+                            {batchItems.length > 1 && (
+                              <Select onValueChange={(targetId) => movePhotoTo(item, pid, String(targetId))}>
+                                <SelectTrigger
+                                  className="min-h-11 w-auto bg-white/90 px-2 text-xs text-black"
+                                  aria-label="Move photo to another item"
+                                >
+                                  <Move className="size-3.5" /> Move to…
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {batchItems
+                                    .filter((i) => i.id !== item.id)
+                                    .map((other) => (
+                                      <SelectItem key={other.id} value={other.id}>
+                                        {other.photoIds[0] && photoById.get(other.photoIds[0]) ? (
+                                          // eslint-disable-next-line @next/next/no-img-element
+                                          <img src={photoById.get(other.photoIds[0])!.url} alt="" className="size-8 rounded object-cover" />
+                                        ) : null}
+                                        Item {batchItems.indexOf(other) + 1}
+                                        {other.title ? ` — ${other.title}` : ""}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                            )}
+                          </span>
                         </span>
                       );
                     })}
                   </div>
                   {item.groupNote && <p className="text-xs text-muted-foreground">{item.groupNote}</p>}
                   <div className="flex flex-wrap gap-1.5">
-                    <Button size="sm" variant="outline" onClick={() => movePhoto(item, item.photoIds[0], "first")} disabled={item.photoIds.length < 2}>
-                      Hero first
-                    </Button>
-                    <details className="group relative">
-                      <summary className="flex h-9 cursor-pointer list-none items-center rounded-md px-2.5 text-sm font-medium ring-1 ring-foreground/15 [&::-webkit-details-marker]:hidden">
-                        More
+                    <details className="group relative min-w-0">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-md px-3 text-sm font-medium ring-1 ring-foreground/15 [&::-webkit-details-marker]:hidden">
+                        More — split, merge, move
                       </summary>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                     <Select
@@ -1100,8 +1162,12 @@ export function ShootFlow(props: ShootFlowProps) {
                         <SelectValue placeholder="Split…" />
                       </SelectTrigger>
                       <SelectContent>
-                        {item.photoIds.slice(1).map((_, i) => (
-                          <SelectItem key={i} value={String(i + 1)}>
+                        {item.photoIds.slice(1).map((pid, i) => (
+                          <SelectItem key={pid} value={String(i + 1)}>
+                            {photoById.get(pid) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={photoById.get(pid)!.url} alt="" className="size-8 rounded object-cover" />
+                            ) : null}
                             Split after photo {i + 1}
                           </SelectItem>
                         ))}
@@ -1117,7 +1183,12 @@ export function ShootFlow(props: ShootFlowProps) {
                           .filter((i) => i.id !== item.id)
                           .map((other) => (
                             <SelectItem key={other.id} value={other.id}>
+                              {other.photoIds[0] && photoById.get(other.photoIds[0]) ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={photoById.get(other.photoIds[0])!.url} alt="" className="size-8 rounded object-cover" />
+                              ) : null}
                               Item {batchItems.indexOf(other) + 1}
+                              {other.title ? ` — ${other.title}` : ""}
                             </SelectItem>
                           ))}
                       </SelectContent>
@@ -1137,13 +1208,17 @@ export function ShootFlow(props: ShootFlowProps) {
                       <SelectContent>
                         {unassignedIds.map((id, i) => (
                           <SelectItem key={id} value={id}>
+                            {photoById.get(id) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={photoById.get(id)!.url} alt="" className="size-8 rounded object-cover" />
+                            ) : null}
                             Unassigned photo {i + 1}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button size="sm" variant="ghost" onClick={() => deleteShootItem(item)} aria-label="Remove draft item">
-                      <Trash2 />
+                    <Button size="sm" variant="ghost" className="min-h-11" onClick={() => deleteShootItem(item)} aria-label="Remove draft item">
+                      <Trash2 /> Remove item
                     </Button>
                       </div>
                     </details>
@@ -1186,6 +1261,7 @@ export function ShootFlow(props: ShootFlowProps) {
           onUpdate={updateShootItem}
           onStage={setStageFor}
           saveItem={saveItem}
+          stockItems={items}
           onBatchUpdate={(patch) => updateBatch(activeBatch.id, patch)}
           onLog={(text, actor) => logToBatch(activeBatch.id, text, actor)}
           onSplit={splitItem}
@@ -1204,9 +1280,7 @@ export function ShootFlow(props: ShootFlowProps) {
           stockItems={items}
           onUpdate={updateShootItem}
           onStage={setStageFor}
-          onSendEbayDraft={onSendEbayDraft}
-          onPublishEbay={onPublishEbay}
-          patchItem={patchItem}
+          saveItem={saveItem}
           onLog={(text, actor) => logToBatch(activeBatch.id, text, actor)}
           onBatchUpdate={(patch) => updateBatch(activeBatch.id, patch)}
         />
@@ -1227,7 +1301,7 @@ export function ShootFlow(props: ShootFlowProps) {
             <Button variant="outline" onClick={() => setShowHandover(false)}>
               Not yet
             </Button>
-            <Button onClick={handOver}>
+            <Button onClick={handOver} autoFocus>
               <Handshake /> Hand over
             </Button>
           </DialogFooter>

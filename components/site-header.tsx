@@ -1,7 +1,6 @@
 "use client";
 
 import { Camera, Plus } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -22,7 +21,6 @@ export function SiteHeader({ title, onAdd, onShoot }: SiteHeaderProps) {
         <h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <ThemeToggle />
         <Button variant="outline" onClick={onAdd} className="hidden sm:inline-flex">
           <Plus /> Add item
         </Button>

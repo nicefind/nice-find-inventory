@@ -95,7 +95,7 @@ export function suggestedList(medianPrice: number | null, strategy: PriceStrateg
  *  to check it — fee facts go stale, so the UI must show the date/source. */
 export interface FeeModel {
   id: string;
-  platform: "eBay" | "Marketplace" | "Depop" | "Vinted";
+  platform: "eBay" | "Marketplace" | "Depop";
   label: string;
   percent: number;
   fixed: number;
@@ -130,15 +130,6 @@ export const FEE_PRESETS: FeeModel[] = [
     fixed: 0,
     base: "price",
     verifyNote: "No fee for local pickup sales. Shipping via Marketplace may add fees — check the listing flow.",
-  },
-  {
-    id: "vinted",
-    platform: "Vinted",
-    label: "Vinted — no seller fees",
-    percent: 0,
-    fixed: 0,
-    base: "price",
-    verifyNote: "Vinted charges the buyer a Buyer Protection fee; the seller pays nothing. Verify in Vinted Help Centre — fee facts change.",
   },
   {
     id: "depop",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Clock, Home, Images, Lock, Package, Tag } from "lucide-react";
+import { Camera, Clock, Home, Images, Package, Tag } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import {
   Sidebar,
@@ -21,7 +21,7 @@ import { aud } from "@/lib/types";
 
 export type SidebarTab = "dashboard" | "stock" | "photos" | "shoot";
 
-export type QueueChip = "needs-photo" | "to-list" | "stale";
+export type QueueChip = "needs-photo" | "needs-price" | "to-list" | "stale";
 
 interface AppSidebarProps {
   tab: SidebarTab;
@@ -30,14 +30,18 @@ interface AppSidebarProps {
   /** Unused photos in the library. */
   photoCount: number;
   needsPhoto: number;
+  needsPrice: number;
+  /** Takedowns + part-sold listings — the one urgent count (#5). */
+  urgentCount: number;
+  loaded: boolean;
   toList: number;
   staleCount: number;
   totalSold: number;
   goalPct: number;
 }
 
-const NAV: { id: SidebarTab; label: string; icon: typeof Home; badge?: (p: AppSidebarProps) => number | null }[] = [
-  { id: "dashboard", label: "Home", icon: Home },
+const NAV: { id: SidebarTab; label: string; icon: typeof Home; badge?: (p: AppSidebarProps) => number | null; alert?: boolean }[] = [
+  { id: "dashboard", label: "Home", icon: Home, badge: (p) => (p.loaded && p.urgentCount > 0 ? p.urgentCount : null), alert: true },
   { id: "shoot", label: "Shoot", icon: Camera },
   { id: "stock", label: "Stock", icon: Package },
 ];
@@ -47,12 +51,13 @@ const LIBRARY_NAV: { id: SidebarTab; label: string; icon: typeof Home; badge?: (
     id: "photos",
     label: "Photos",
     icon: Images,
-    badge: (p) => (p.photoCount > 0 ? p.photoCount : null),
+    badge: (p) => (p.loaded && p.photoCount > 0 ? p.photoCount : null),
   },
 ];
 
 const QUEUES: { id: QueueChip; label: string; icon: typeof Camera; count: (p: AppSidebarProps) => number; alert?: (p: AppSidebarProps) => boolean }[] = [
   { id: "needs-photo", label: "Needs photo", icon: Camera, count: (p) => p.needsPhoto },
+  { id: "needs-price", label: "Needs price", icon: Tag, count: (p) => p.needsPrice },
   { id: "to-list", label: "Ready to list", icon: Tag, count: (p) => p.toList },
   {
     id: "stale",
@@ -120,7 +125,7 @@ export function AppSidebar(props: AppSidebarProps) {
                       <item.icon />
                       <span>{item.label}</span>
                       {badge !== null && badge !== undefined && (
-                        <SidebarMenuBadge>{badge}</SidebarMenuBadge>
+                        <SidebarMenuBadge className={item.alert ? "bg-brand text-brand-foreground" : undefined}>{badge}</SidebarMenuBadge>
                       )}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -146,7 +151,7 @@ export function AppSidebar(props: AppSidebarProps) {
                           : undefined
                       }
                     >
-                      {item.count(props)}
+                      {props.loaded ? item.count(props) : "–"}
                     </SidebarMenuBadge>
                   </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -193,14 +198,6 @@ export function AppSidebar(props: AppSidebarProps) {
           <span className="text-xs text-muted-foreground tabular-nums">
             {aud(props.totalSold)} sold
           </span>
-        </div>
-        <div className="flex items-center gap-2 group-data-[collapsible=icon]:flex-col">
-          <a
-            href="/api/logout"
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground group-data-[collapsible=icon]:hidden"
-          >
-            <Lock className="size-4" /> Lock app
-          </a>
         </div>
       </SidebarFooter>
       <SidebarRail />

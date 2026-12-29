@@ -47,20 +47,6 @@ export function depopDescription(item: Item): string {
   return parts.join("\n");
 }
 
-/** Vinted: condition first, short and factual — Vinted buyers filter on condition and brand. */
-export function vintedDescription(item: Item): string {
-  const parts: string[] = [];
-  parts.push(item.title);
-  parts.push("");
-  if (item.condition) parts.push(`Condition: ${item.condition}`);
-  if (item.description) parts.push(item.description);
-  if (item.completeness) parts.push(`Includes: ${item.completeness}`);
-  if (item.eraBrand) parts.push(item.eraBrand);
-  parts.push("");
-  parts.push("From Nice Find — vintage collectables, Adelaide. Packed carefully, posted promptly.");
-  return parts.join("\n");
-}
-
 /** eBay: detailed, specs and condition first — eBay buyers search on detail. */
 export function ebayDescription(item: Item): string {
   const parts: string[] = [...baseLines(item), ""];
@@ -70,10 +56,7 @@ export function ebayDescription(item: Item): string {
     specLines.forEach((s) => parts.push(`- ${s}`));
     parts.push("");
   }
-  if (item.priceNotes) {
-    parts.push(`Notes: ${item.priceNotes}`);
-    parts.push("");
-  }
+  // priceNotes is Mitch-only (floor, comps) — never buyer-facing copy.
   parts.push("Postage: packed carefully. Combined postage available on multiple items — message before buying.");
   parts.push("From Nice Find, Adelaide, South Australia. Please check photos carefully — what you see is what you get.");
   return parts.join("\n");
@@ -99,9 +82,31 @@ export function marketplaceDescription(item: Item): string {
     parts.push(`Price: ${aud(item.askingPrice)}`);
   }
   parts.push("");
-  parts.push("Pickup in Adelaide — message me to arrange a time. No holds without a deposit.");
+  parts.push("Pickup in Adelaide — message me to arrange a time.");
   parts.push("From Nice Find — vintage collectables.");
   return parts.join("\n");
+}
+
+/** Stored copy written before 29 Dec 2026 can carry Mitch-only lines
+ *  (floor/comps from priceNotes, an invented deposit policy). Strip those
+ *  exact lines on read so old stock can't leak them into a listing;
+ *  everything else in reviewed copy is untouched. */
+export function sanitizeStoredCopy(copy: string, internalNotes?: string): string {
+  if (!copy) return copy;
+  let out = copy;
+  const notes = internalNotes?.trim();
+  if (notes && out.includes(notes)) out = out.split(notes).join("");
+  out = out
+    .split("\n")
+    .filter(
+      (line) =>
+        !/no holds without a deposit/i.test(line) &&
+        !/lowest accept|floor price|price notes/i.test(line),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return out;
 }
 
 export function platformDescription(platform: PlatformName, item: Item): string {

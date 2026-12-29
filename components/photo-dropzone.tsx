@@ -23,6 +23,17 @@ export function PhotoDropzone({
   const [dragging, setDragging] = useState(false);
   return (
     <div>
+      <input
+        id={id}
+        type="file"
+        accept="image/*"
+        multiple
+        className="peer sr-only"
+        onChange={(e) => {
+          onFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
       <label
         htmlFor={id}
         onDragOver={(e) => {
@@ -42,23 +53,13 @@ export function PhotoDropzone({
             ? "border-brand bg-brand/5"
             : "border-foreground/20 hover:border-foreground/40 hover:bg-muted/50",
           uploading && "pointer-events-none opacity-60",
+          "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
         )}
       >
         <ImagePlus className={cn("text-muted-foreground", compact ? "size-6" : "size-8")} />
         <span className="text-sm font-medium">{uploading ? "Uploading…" : label}</span>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </label>
-      <input
-        id={id}
-        type="file"
-        accept="image/*"
-        multiple
-        className="sr-only"
-        onChange={(e) => {
-          onFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
     </div>
   );
 }

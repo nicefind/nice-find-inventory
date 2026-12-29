@@ -120,6 +120,9 @@ export interface Item {
   /** Set when this sold record came out of a bundle item (partial sale).
    *  Persisted inside the platforms jsonb under "_meta" — no schema change. */
   parentId?: string;
+  /** Reviewed platform copy from Shoot (human-edited versions win over
+   *  generated copy in the sell panel). Persisted in platforms "_meta". */
+  copy?: Partial<Record<PlatformName, string>>;
   /** Cost genuinely unknown (partial-bundle sale): profit reads "—",
    *  never a fake margin. Persisted in platforms "_meta" too. */
   costUnknown?: boolean;
@@ -142,6 +145,37 @@ export function deriveItemStatus(item: Item): ItemStatus {
 
 /** Copy with status replaced by the derived value — every save path
  *  runs through this so stored status can never disagree. */
+/** The one sold definition (29 Dec UX review #4): derived Sold, everywhere. */
+export function isSold(item: Item): boolean {
+  return deriveItemStatus(item) === "Sold";
+}
+
+/** One condition vocabulary app-wide (Shoot Review + Stock). */
+export const CONDITIONS = ["New", "Like new", "Very good", "Good", "Acceptable", "For parts"] as const;
+
+/** Map legacy free-text conditions ("Used (good)") onto the vocabulary;
+ *  unknown values pass through untouched so nothing is silently lost. */
+export function normaliseCondition(value: string): string {
+  const v = value.trim();
+  if (!v || (CONDITIONS as readonly string[]).includes(v)) return v;
+  const lower = v.toLowerCase();
+  if (lower.includes("like new")) return "Like new";
+  if (lower.includes("very good")) return "Very good";
+  if (lower.includes("for parts") || lower.includes("parts only")) return "For parts";
+  if (lower.includes("acceptable") || lower.includes("fair")) return "Acceptable";
+  if (lower === "new" || lower.includes("brand new") || lower.includes("sealed")) return "New";
+  if (lower.includes("good") || lower.startsWith("used")) return "Good";
+  return v;
+}
+
+/** Today's date in local YYYY-MM-DD (Adelaide mornings must not stamp yesterday). */
+export function todayLocal(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 export function withDerivedStatus(item: Item): Item {
   const status = deriveItemStatus(item);
   return status === item.status ? item : { ...item, status };

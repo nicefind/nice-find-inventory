@@ -1,29 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowRight,
   BadgeCheck,
   Check,
   ChevronLeft,
-  ClipboardCopy,
   Flag,
   Info,
   Merge,
-  Move,
   Plus,
   RotateCw,
   Scissors,
   Sparkles,
   Trash2,
-  TriangleAlert,
   Wand2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -48,14 +44,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { uploadPhotoToSupabase } from "@/lib/supabase";
-import { CATEGORIES, aud, emptyItem, newItemId, type Item, type LibraryPhoto } from "@/lib/types";
+import { CATEGORIES, CONDITIONS, aud, emptyItem, newItemId, normaliseCondition, type Item, type LibraryPhoto, type PlatformName } from "@/lib/types";
+import { MoneyInput } from "@/components/money-input";
+import { PlatformChips } from "@/components/platform-chips";
 import { FEE_PRESETS, compStats } from "@/lib/pricing";
 import {
-  ITEM_WORK_LABEL,
   MARKETPLACE_PICKUP,
   applyAiDraft,
   copyText,
@@ -67,9 +63,9 @@ import {
   platformNetsFor,
   readiness,
   slugify,
+  sortForReview,
   type ShootBatch,
   type ShootItem,
-  type ShootPlatform,
   type ShootStageId,
 } from "@/lib/shoot";
 import { applyCleanup, NEAR_WHITE_PRESET, ORIGINAL_PRESET, WHITE_PRESET, type CleanupOptions } from "@/lib/shoot-photos";
@@ -85,6 +81,7 @@ interface ShootItemWorkProps {
   onUpdate: (id: string, patch: Partial<ShootItem>) => void;
   onStage: (s: ShootStageId) => void;
   saveItem: (item: Item) => Promise<boolean>;
+  stockItems: Item[];
   onBatchUpdate: (patch: Partial<ShootBatch>) => void;
   onLog: (text: string, actor: "you" | "nice-agent" | "system") => void;
   /** Split / merge live here too — bundling is the FIRST review step. */
@@ -93,28 +90,27 @@ interface ShootItemWorkProps {
   onMovePhoto: (item: ShootItem, photoId: string, targetId: string) => void;
 }
 
-const CONDITIONS = ["New", "Like new", "Very good", "Good", "Acceptable", "For parts"];
-const PLATFORM_TABS: ShootPlatform[] = ["eBay", "Marketplace", "Depop", "Vinted"];
-
-function confidenceBadge(conf: number | null) {
-  if (conf === null) return <Badge variant="outline">No AI suggestion yet</Badge>;
-  if (conf >= 75) return <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">High confidence {conf}%</Badge>;
-  if (conf >= 50) return <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200">Medium confidence {conf}%</Badge>;
-  return <Badge variant="destructive">Low confidence {conf}%</Badge>;
-}
+const PLATFORM_TABS: PlatformName[] = ["eBay", "Marketplace", "Depop"];
 
 export function ShootItemWork(props: ShootItemWorkProps) {
-  const { batch, items, photoById, stage, selectedId, onSelect, onUpdate, onStage, saveItem, onBatchUpdate, onLog, onSplit, onMerge, onMovePhoto } = props;
+  const { batch, items, photoById, stage, selectedId, onSelect, onUpdate, onStage, saveItem, stockItems, onBatchUpdate, onLog, onSplit, onMerge, onMovePhoto } = props;
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState("");
   const [showSummary, setShowSummary] = useState(false);
   const [priceSheetId, setPriceSheetId] = useState<string | null>(null);
-  const [reviewPlatform, setReviewPlatform] = useState<ShootPlatform>("eBay");
+  const [reviewPlatform, setReviewPlatform] = useState<PlatformName>("eBay");
   const [cleaning, setCleaning] = useState(false);
   const [showAfter, setShowAfter] = useState(true);
   const [cleanupRotate, setCleanupRotate] = useState(0);
   const [heroIdx, setHeroIdx] = useState(0);
+  const [approving, setApproving] = useState(false);
+  const approvingRef = useRef(false);
+  const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stockItemsRef = useRef(stockItems);
+  stockItemsRef.current = stockItems;
+  // Exceptions first (#17) — the queue order everywhere below.
+  const ordered = sortForReview(items);
   useEffect(() => { setHeroIdx(0); }, [selectedId]);
   // Triage keys: A approves, S skips (J/K move, handled by the parent).
   useEffect(() => {
@@ -124,26 +120,79 @@ export function ShootItemWork(props: ShootItemWorkProps) {
       if (!selected) return;
       if (e.key.toLowerCase() === "a" && isReady(selected) && !selected.approved) void approveItem(selected);
       if (e.key.toLowerCase() === "s") {
-        const next = items.find((i) => !i.approved && i.id !== selected.id);
-        if (next) onSelect(next.id);
+        const next = ordered.find((i) => !i.approved && i.id !== selected.id);
+        if (next) selectAndFocus(next.id);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const selected = items.find((i) => i.id === selectedId) || items[0] || null;
-  const selectedIdx = selected ? items.findIndex((i) => i.id === selected.id) : -1;
+  const selected = ordered.find((i) => i.id === selectedId) || ordered[0] || null;
+  const selectedIdx = selected ? ordered.findIndex((i) => i.id === selected.id) : -1;
+
+  function selectAndFocus(id: string) {
+    onSelect(id);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-review-item="${id}"]`)?.focus();
+    });
+  }
   const handedOver = batch.status === "queued" || batch.status === "in-progress";
 
   useEffect(() => {
-    if (!selectedId && items.length > 0) onSelect(items[0].id);
+    if (!selectedId && ordered.length > 0) onSelect(ordered[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.length]);
 
+  /** Write-through (#6): once approved, Shoot edits land on the linked
+   *  Stock item (debounced — text fields fire per keystroke), so Stock,
+   *  Publish and the sell panel never diverge. */
+  function scheduleWriteThrough(next: ShootItem) {
+    if (!next.linkedItemId) return;
+    if (writeTimer.current) clearTimeout(writeTimer.current);
+    writeTimer.current = setTimeout(() => {
+      const stock = stockItemsRef.current.find((i) => i.id === next.linkedItemId);
+      if (!stock) return;
+      void saveItem({ ...stock, ...stockFieldsFor(next) });
+    }, 600);
+  }
+
+  function stockFieldsFor(item: ShootItem): Partial<Item> {
+    const summary = priceSummary(item);
+    const notes = [
+      item.lowestAccept > 0 ? `Lowest accept ${aud(item.lowestAccept)}.` : "",
+      summary.stats.count > 0
+        ? `${summary.stats.count} sold comps, median ${summary.stats.median !== null ? aud(summary.stats.median) : "—"}.`
+        : "",
+    ].filter(Boolean).join(" ");
+    const description = item.flaws.trim() && !item.masterDescription.includes(item.flaws.trim())
+      ? `${item.masterDescription.trim()}\n\nFlaws: ${item.flaws.trim()}`
+      : item.masterDescription;
+    return {
+      title: item.title,
+      description,
+      category: item.category || "Other Vintage",
+      eraBrand: item.eraBrand,
+      condition: normaliseCondition(item.condition),
+      completeness: item.completeness,
+      cost: item.cost,
+      askingPrice: item.price,
+      priceNotes: notes,
+      photos: item.photoIds.map((pid) => item.cleanedUrls[pid] ?? photoById.get(pid)?.url ?? "").filter(Boolean),
+      copy: { ...item.copy },
+    };
+  }
+
+  /** All shoot-item updates route here so write-through can't be missed. */
+  function update(id: string, patch: Partial<ShootItem>) {
+    onUpdate(id, patch);
+    const current = items.find((i) => i.id === id);
+    if (current) scheduleWriteThrough({ ...current, ...patch });
+  }
+
   function editField(item: ShootItem, field: keyof ShootItem, value: unknown) {
     const humanEdited = Array.from(new Set([...item.ai.humanEdited, String(field)]));
-    onUpdate(item.id, {
+    update(item.id, {
       [field]: value,
       ai: { ...item.ai, humanEdited, source: "human" },
     } as Partial<ShootItem>);
@@ -152,7 +201,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
   function pickAlternative(item: ShootItem, altIndex: number) {
     const alt = item.ai.alternatives[altIndex];
     if (!alt) return;
-    onUpdate(item.id, {
+    update(item.id, {
       title: alt.label,
       ai: { ...item.ai, title: alt.label, source: "ai" },
     });
@@ -220,7 +269,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         toast.error("Could not save the cleaned photo — check your connection");
         return;
       }
-      onUpdate(item.id, {
+      update(item.id, {
         cleanedUrls: { ...item.cleanedUrls, [photoId]: uploaded.url },
         photoState: { ...item.photoState, [photoId]: "cleaned" },
       });
@@ -236,7 +285,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
   function revertPhoto(item: ShootItem, photoId: string) {
     const cleanedUrls = { ...item.cleanedUrls };
     delete cleanedUrls[photoId];
-    onUpdate(item.id, {
+    update(item.id, {
       cleanedUrls,
       photoState: { ...item.photoState, [photoId]: "original" },
     });
@@ -246,40 +295,41 @@ export function ShootItemWork(props: ShootItemWorkProps) {
   /* ---------- review: create in Stock + approve ---------- */
 
   async function approveItem(item: ShootItem, quiet = false) {
-    if (!isReady(item)) return;
-    let linkedId = item.linkedItemId;
-    if (!linkedId) {
-      const stock: Item = {
-        ...emptyItem(),
-        id: newItemId(),
-        title: item.title,
-        description: item.masterDescription,
-        category: item.category || "Other Vintage",
-        eraBrand: item.eraBrand,
-        condition: item.condition,
-        completeness: item.completeness,
-        cost: item.cost,
-        askingPrice: item.price,
-        // Pickup is Marketplace-only and always the same — it lives on the
-        // Stock item so the Marketplace listing can use it, nowhere else.
-        pickupLocation: MARKETPLACE_PICKUP,
-        status: "To list",
-        priceNotes: item.lowestAccept > 0 ? `Lowest accept ${aud(item.lowestAccept)}.` : "",
-        photos: item.photoIds.map((pid) => item.cleanedUrls[pid] ?? photoById.get(pid)?.url ?? "").filter(Boolean),
-      };
+    if (!isReady(item) || approvingRef.current) return;
+    approvingRef.current = true;
+    setApproving(true);
+    try {
+      // Platform copy generates on approve (#17) — Publish never falls back silently.
+      const copy = generateAllCopy(item, MARKETPLACE_PICKUP);
+      const withCopy = { ...item, copy };
+      let linkedId = item.linkedItemId;
+      const existing = linkedId ? stockItems.find((i) => i.id === linkedId) : undefined;
+      const stock: Item = existing
+        ? { ...existing, ...stockFieldsFor(withCopy) }
+        : {
+            ...emptyItem(),
+            id: newItemId(),
+            ...stockFieldsFor(withCopy),
+            // Pickup is Marketplace-only and always the same.
+            pickupLocation: MARKETPLACE_PICKUP,
+            status: "To list",
+          };
       const ok = await saveItem(stock);
       if (!ok) {
-        toast.error("Could not create the item in Stock — try again");
+        toast.error("Could not save the item in Stock — try again");
         return;
       }
       linkedId = stock.id;
-    }
-    onUpdate(item.id, { linkedItemId: linkedId, approved: true, workStatus: "ready-to-post", stage: "publish" });
-    onLog(`Approved “${item.title}” — created in Stock, ready to post`, "you");
-    if (!quiet) {
-      toast.success("Approved — created in Stock, ready to post");
-      const next = items.find((i) => !i.approved && i.id !== item.id);
-      if (next) onSelect(next.id);
+      onUpdate(item.id, { linkedItemId: linkedId, copy, approved: true, workStatus: "ready-to-post", stage: "publish" });
+      onLog(`Approved “${item.title}” — in Stock, ready to post`, "you");
+      if (!quiet) {
+        toast.success("Approved — in Stock, ready to post");
+        const next = ordered.find((i) => !i.approved && i.id !== item.id);
+        if (next) selectAndFocus(next.id);
+      }
+    } finally {
+      approvingRef.current = false;
+      setApproving(false);
     }
   }
 
@@ -321,11 +371,12 @@ export function ShootItemWork(props: ShootItemWorkProps) {
             {items.filter((i) => needsGroupingCall(i)).length} need your call
           </p>
           <div className="flex flex-wrap gap-1.5" aria-label="Items in this batch">
-            {items.map((it, i) => (
+            {ordered.map((it, i) => (
               <Button
                 key={it.id}
                 size="sm"
                 variant={it.id === selected.id ? "default" : "outline"}
+                data-review-item={it.id}
                 onClick={() => onSelect(it.id)}
                 title={it.title || `Item ${i + 1}`}
                 aria-label={`Item ${i + 1}${it.approved ? ", approved" : needsGroupingCall(it) ? ", needs your call" : isReady(it) ? ", ready" : ""}`}
@@ -338,7 +389,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       : needsGroupingCall(it)
                         ? "bg-amber-500"
                         : isReady(it)
-                          ? "bg-sky-500"
+                          ? "bg-foreground"
                           : "bg-muted-foreground/40",
                   )}
                 />
@@ -355,12 +406,13 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               size="sm"
               variant="outline"
               className="ml-auto"
+              disabled={approving}
               onClick={async () => {
-                const ready = items.filter((i) => !i.approved && isReady(i));
+                const ready = ordered.filter((i) => !i.approved && isReady(i));
                 for (const it of ready) await approveItem(it, true);
-                toast.success(`Approved ${ready.length} item${ready.length === 1 ? "" : "s"} — created in Stock`);
-                const next = items.find((i) => !i.approved && !ready.includes(i));
-                if (next) onSelect(next.id);
+                toast.success(`Approved ${ready.length} item${ready.length === 1 ? "" : "s"} — in Stock`);
+                const next = ordered.find((i) => !i.approved && !ready.includes(i));
+                if (next) selectAndFocus(next.id);
               }}
             >
               <BadgeCheck /> Approve all ready ({items.filter((i) => !i.approved && isReady(i)).length})
@@ -372,7 +424,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
           {/* Photos — the evidence, always visible. */}
           <div className="grid min-w-0 gap-3 lg:sticky lg:top-20">
-            <div className="flex aspect-[4/3] max-h-[52vh] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
+            <div className="sticky top-14 z-[5] flex aspect-[4/3] max-h-[38vh] w-full items-center justify-center overflow-hidden rounded-2xl bg-muted ring-1 ring-foreground/10 lg:static lg:max-h-[52vh]">
               {selected.photoIds.length > 0 ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -383,7 +435,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       : photoById.get(selected.photoIds[Math.min(heroIdx, selected.photoIds.length - 1)])?.url
                   }
                   alt={selected.title || "Item photo"}
-                  className="h-full w-full object-contain p-4"
+                  className="h-full w-full bg-white object-contain p-4"
                 />
               ) : (
                 <p className="text-sm text-neutral-400">No photos</p>
@@ -408,7 +460,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={src} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
                     {selected.cleanedUrls[pid] && (
-                      <span className="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                      <span className="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background">
                         <Check className="size-2.5" />
                       </span>
                     )}
@@ -456,9 +508,9 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
           {/* Decisions — in the order you make them. */}
           <div className="grid min-w-0 gap-4">
-            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 scroll-mt-24 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", !needsGroupingCall(selected) ? "bg-foreground text-background" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {!needsGroupingCall(selected) ? <Check className="size-3.5" /> : "1"}
                 </span>
                 1 · Is this one item?
@@ -468,7 +520,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   <Button
                     size="sm"
                     onClick={() => {
-                      onUpdate(selected.id, { groupUnsure: false, groupConfidence: "high", workStatus: "waiting-review" });
+                      update(selected.id, { groupUnsure: false, groupConfidence: "high", workStatus: "waiting-review" });
                       onLog(`You confirmed the bundling for “${selected.title || "untitled item"}”`, "you");
                       toast.success("Bundling confirmed");
                     }}
@@ -483,7 +535,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 </p>
               )}
               <details>
-                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">More — split, merge, move a photo</summary>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">More — split, merge, move a photo</summary>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Select onValueChange={(v) => onSplit(selected, Number(v))}>
                     <SelectTrigger className="w-[170px]" aria-label="Split this item">
@@ -502,8 +554,14 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       <SelectValue placeholder="Merge with…" />
                     </SelectTrigger>
                     <SelectContent>
-                      {items.filter((i) => i.id !== selected.id).map((other) => (
-                        <SelectItem key={other.id} value={other.id}>Item {items.indexOf(other) + 1}</SelectItem>
+                      {ordered.filter((i) => i.id !== selected.id).map((other) => (
+                        <SelectItem key={other.id} value={other.id}>
+                          {other.photoIds[0] && photoById.get(other.photoIds[0]) ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={photoById.get(other.photoIds[0])!.url} alt="" className="size-8 rounded object-cover" />
+                          ) : null}
+                          Item {ordered.indexOf(other) + 1}{other.title ? ` — ${other.title}` : ""}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -512,7 +570,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       size="sm"
                       variant="outline"
                       onClick={() => {
-                        onUpdate(selected.id, { groupUnsure: true, groupConfidence: "low", workStatus: "needs-call" });
+                        update(selected.id, { groupUnsure: true, groupConfidence: "low", workStatus: "needs-call" });
                         toast.success("Flagged — stays in “Needs your call”");
                       }}
                     >
@@ -523,7 +581,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </details>
             </section>
 
-            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 scroll-mt-24 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 {(() => {
                   const filled = Boolean(selected.title.trim() && selected.category && selected.condition.trim());
@@ -532,11 +590,10 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     selected.ai.alternatives.some((a) => a.confidence > (selected.ai.confidence ?? 0));
                   return (
                     <>
-                      <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", filled && !conflict ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                      <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", filled && !conflict ? "bg-foreground text-background" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                         {filled && !conflict ? <Check className="size-3.5" /> : "2"}
                       </span>
                       2 · What is it?
-                      {selected.ai.confidence !== null && confidenceBadge(selected.ai.confidence)}
                       {conflict && (
                         <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
                           An alternative scored higher — check the pick
@@ -559,7 +616,6 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                         <span className="block truncate font-medium">{alt.label}</span>
                         <span className="block truncate text-xs opacity-70">{alt.note}</span>
                       </span>
-                      <span className="shrink-0 text-xs tabular-nums">{alt.confidence}%</span>
                     </Button>
                   ))}
                 </div>
@@ -580,16 +636,22 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-condition">Condition</Label>
-                  <Select value={selected.condition || ""} onValueChange={(v) => editField(selected, "condition", v)}>
+                  <Select value={normaliseCondition(selected.condition)} onValueChange={(v) => editField(selected, "condition", v)}>
                     <SelectTrigger id="shoot-condition" className="w-full min-w-0"><SelectValue placeholder="Pick" /></SelectTrigger>
                     <SelectContent>
                       {CONDITIONS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                      {normaliseCondition(selected.condition) &&
+                        !(CONDITIONS as readonly string[]).includes(normaliseCondition(selected.condition)) && (
+                          <SelectItem value={normaliseCondition(selected.condition)}>
+                            {normaliseCondition(selected.condition)}
+                          </SelectItem>
+                        )}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
               <details>
-                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">More details</summary>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">More details</summary>
                 <div className="mt-3 grid gap-3">
                   <div className="grid gap-1.5">
                     <Label htmlFor="shoot-era">Era / brand</Label>
@@ -606,20 +668,20 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                     <div className="grid gap-1.5">
                       <Label htmlFor="shoot-cost">Paid ($)</Label>
-                      <Input id="shoot-cost" type="number" min="0" value={selected.cost || ""} onChange={(e) => editField(selected, "cost", Number(e.target.value) || 0)} />
+                      <MoneyInput id="shoot-cost" value={selected.cost} onChange={(v) => editField(selected, "cost", v)} />
                     </div>
                     <div className="grid gap-1.5">
                       <Label htmlFor="shoot-weight">Weight (g)</Label>
-                      <Input id="shoot-weight" type="number" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} />
+                      <Input id="shoot-weight" type="number" inputMode="numeric" min="0" value={selected.weightGrams || ""} onChange={(e) => editField(selected, "weightGrams", Number(e.target.value) || 0)} />
                     </div>
                   </div>
                 </div>
               </details>
             </section>
 
-            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 scroll-mt-24 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.price > 0 ? "bg-foreground text-background" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.price > 0 ? <Check className="size-3.5" /> : "3"}
                 </span>
                 3 · Price
@@ -627,11 +689,11 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-price">Asking ($)</Label>
-                  <Input id="shoot-price" type="number" min="0" value={selected.price || ""} onChange={(e) => editField(selected, "price", Number(e.target.value) || 0)} />
+                  <MoneyInput id="shoot-price" value={selected.price} onChange={(v) => editField(selected, "price", v)} />
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="shoot-floor">Lowest accept ($)</Label>
-                  <Input id="shoot-floor" type="number" min="0" value={selected.lowestAccept || ""} onChange={(e) => editField(selected, "lowestAccept", Number(e.target.value) || 0)} />
+                  <MoneyInput id="shoot-floor" value={selected.lowestAccept} onChange={(v) => editField(selected, "lowestAccept", v)} />
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -646,7 +708,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      onUpdate(selected.id, { price: summary.suggested ?? selected.price, lowestAccept: summary.floor ?? selected.lowestAccept });
+                      update(selected.id, { price: summary.suggested ?? selected.price, lowestAccept: summary.floor ?? selected.lowestAccept });
                       toast.success(`Price set to ${aud(summary.suggested ?? 0)}`);
                     }}
                   >
@@ -656,9 +718,9 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               </div>
             </section>
 
-            <section className="grid min-w-0 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
+            <section className="grid min-w-0 scroll-mt-24 gap-3 overflow-hidden rounded-2xl p-5 ring-1 ring-foreground/10">
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                <span className={cn("flex size-6 items-center justify-center rounded-full text-xs", selected.masterDescription.trim().length > 20 ? "bg-foreground text-background" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
                   {selected.masterDescription.trim().length > 20 ? <Check className="size-3.5" /> : "4"}
                 </span>
                 4 · Listing copy
@@ -671,7 +733,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                 onChange={(e) => editField(selected, "masterDescription", e.target.value)}
               />
               <details>
-                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">Platform versions</summary>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">Platform versions</summary>
                 <div className="mt-3 grid gap-3">
                   <Button
                     variant="outline"
@@ -679,32 +741,25 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     className="w-fit"
                     onClick={() => {
                       const copy = generateAllCopy(selected, MARKETPLACE_PICKUP);
-                      onUpdate(selected.id, { copy });
-                      toast.success("All four platform versions generated");
+                      update(selected.id, { copy });
+                      toast.success("Platform versions generated");
                     }}
                   >
-                    <Wand2 /> Generate all four
+                    <Wand2 /> Regenerate platform versions
                   </Button>
-                  <Tabs value={reviewPlatform} onValueChange={(v) => setReviewPlatform(v as ShootPlatform)}>
-                    <TabsList className="flex flex-wrap">
-                      {PLATFORM_TABS.map((p) => <TabsTrigger key={p} value={p}>{p}</TabsTrigger>)}
-                    </TabsList>
-                    {PLATFORM_TABS.map((p) => (
-                      <TabsContent key={p} value={p} className="grid gap-2">
-                        <Textarea
-                          aria-label={`${p} listing`}
-                          rows={6}
-                          value={selected.copy[p]}
-                          onChange={(e) =>
-                            onUpdate(selected.id, {
-                              copy: { ...selected.copy, [p]: e.target.value },
-                              copyEdited: { ...selected.copyEdited, [p]: true },
-                            })
-                          }
-                        />
-                      </TabsContent>
-                    ))}
-                  </Tabs>
+                  <PlatformChips value={reviewPlatform} onChange={setReviewPlatform} />
+                  <Textarea
+                    aria-label={`${reviewPlatform} listing`}
+                    rows={6}
+                    className="min-w-0"
+                    value={selected.copy[reviewPlatform]}
+                    onChange={(e) =>
+                      update(selected.id, {
+                        copy: { ...selected.copy, [reviewPlatform]: e.target.value },
+                        copyEdited: { ...selected.copyEdited, [reviewPlatform]: true },
+                      })
+                    }
+                  />
                 </div>
               </details>
             </section>
@@ -716,15 +771,15 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           <Button
             variant="outline"
             disabled={selectedIdx <= 0}
-            onClick={() => onSelect(items[selectedIdx - 1].id)}
+            onClick={() => selectAndFocus(ordered[selectedIdx - 1].id)}
           >
             <ChevronLeft /> Prev
           </Button>
           <Button
             variant="outline"
             onClick={() => {
-              const next = items.find((i, idx) => idx > selectedIdx && !i.approved) ?? items.find((i) => !i.approved && i.id !== selected.id);
-              if (next) onSelect(next.id);
+              const next = ordered.find((i, idx) => idx > selectedIdx && !i.approved) ?? ordered.find((i) => !i.approved && i.id !== selected.id);
+              if (next) selectAndFocus(next.id);
               else toast.info("Nothing left unapproved");
             }}
           >
@@ -735,7 +790,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
               Waiting on: {checks.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}
             </p>
           )}
-          {selected.approved && <p className="text-xs font-medium text-emerald-600">Approved — in Stock</p>}
+          {selected.approved && <p className="text-xs font-medium">Approved — in Stock</p>}
           {items.length > 0 && items.every((i) => i.approved) ? (
             <Button className="ml-auto" onClick={() => onStage("publish")}>
               Go to Publish <ArrowRight />
@@ -743,10 +798,10 @@ export function ShootItemWork(props: ShootItemWorkProps) {
           ) : (
             <Button
               className="ml-auto"
-              disabled={!isReady(selected) || selected.approved}
+              disabled={!isReady(selected) || selected.approved || approving}
               onClick={() => void approveItem(selected)}
             >
-              <BadgeCheck /> Approve &amp; next
+              <BadgeCheck /> {approving ? "Approving…" : "Approve & next"}
             </Button>
           )}
         </div>
@@ -768,7 +823,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {(["market", "move", "top"] as const).map((s) => (
-                      <Button key={s} size="sm" variant={priceSheetItem.strategy === s ? "default" : "outline"} onClick={() => onUpdate(priceSheetItem.id, { strategy: s })}>
+                      <Button key={s} size="sm" variant={priceSheetItem.strategy === s ? "default" : "outline"} onClick={() => update(priceSheetItem.id, { strategy: s })}>
                         {s === "market" ? "At median" : s === "move" ? "−10% to move" : "+10% top"}
                       </Button>
                     ))}
@@ -778,7 +833,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       onClick={() => {
                         const s = priceSummary(priceSheetItem);
                         if (s.suggested !== null) {
-                          onUpdate(priceSheetItem.id, { price: s.suggested, lowestAccept: s.floor ?? priceSheetItem.lowestAccept });
+                          update(priceSheetItem.id, { price: s.suggested, lowestAccept: s.floor ?? priceSheetItem.lowestAccept });
                           toast.success(`Price set to ${aud(s.suggested)}`);
                         }
                       }}
@@ -789,7 +844,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                   <div className="grid grid-cols-2 gap-2">
                     <div className="grid gap-1">
                       <Label htmlFor="fee-model">Fee model</Label>
-                      <Select value={priceSheetItem.feeModelId} onValueChange={(v) => onUpdate(priceSheetItem.id, { feeModelId: String(v) })}>
+                      <Select value={priceSheetItem.feeModelId} onValueChange={(v) => update(priceSheetItem.id, { feeModelId: String(v) })}>
                         <SelectTrigger id="fee-model"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {FEE_PRESETS.map((m) => (
@@ -800,7 +855,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                     </div>
                     <div className="grid gap-1">
                       <Label htmlFor="lowest-accept">Lowest accept ($)</Label>
-                      <Input id="lowest-accept" type="number" min="0" value={priceSheetItem.lowestAccept || ""} onChange={(e) => editField(priceSheetItem, "lowestAccept", Number(e.target.value) || 0)} />
+                      <MoneyInput id="lowest-accept" value={priceSheetItem.lowestAccept} onChange={(v) => editField(priceSheetItem, "lowestAccept", v)} />
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -835,7 +890,7 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1">
-                      <Select value={c.match} onValueChange={(v) => onUpdate(priceSheetItem.id, { comps: priceSheetItem.comps.map((x) => (x.id === c.id ? { ...x, match: v as typeof c.match } : x)) })}>
+                      <Select value={c.match} onValueChange={(v) => update(priceSheetItem.id, { comps: priceSheetItem.comps.map((x) => (x.id === c.id ? { ...x, match: v as typeof c.match } : x)) })}>
                         <SelectTrigger className="w-[110px]" aria-label="Match quality"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="exact">Exact</SelectItem>
@@ -843,17 +898,17 @@ export function ShootItemWork(props: ShootItemWorkProps) {
                           <SelectItem value="flagged">Flagged</SelectItem>
                         </SelectContent>
                       </Select>
-                      <Button size="sm" variant="outline" onClick={() => onUpdate(priceSheetItem.id, { comps: priceSheetItem.comps.map((x) => (x.id === c.id ? { ...x, excluded: !x.excluded } : x)) })}>
+                      <Button size="sm" variant="outline" onClick={() => update(priceSheetItem.id, { comps: priceSheetItem.comps.map((x) => (x.id === c.id ? { ...x, excluded: !x.excluded } : x)) })}>
                         {c.excluded ? "Include" : "Exclude"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => onUpdate(priceSheetItem.id, { comps: priceSheetItem.comps.filter((x) => x.id !== c.id) })} aria-label="Delete comp">
+                      <Button size="sm" variant="ghost" onClick={() => update(priceSheetItem.id, { comps: priceSheetItem.comps.filter((x) => x.id !== c.id) })} aria-label="Delete comp">
                         <Trash2 />
                       </Button>
                     </div>
                   </div>
                 ))}
                 <AddCompForm
-                  onAdd={(comp) => onUpdate(priceSheetItem.id, { comps: [...priceSheetItem.comps, comp] })}
+                  onAdd={(comp) => update(priceSheetItem.id, { comps: [...priceSheetItem.comps, comp] })}
                 />
               </div>
             </>
@@ -897,42 +952,43 @@ export function ShootItemWork(props: ShootItemWorkProps) {
 
 function AddCompForm({ onAdd }: { onAdd: (comp: import("@/lib/shoot").ShootComp) => void }) {
   const [label, setLabel] = useState("");
-  const [price, setPrice] = useState("");
+  const [price, setPrice] = useState(0);
   const [source, setSource] = useState("eBay AU sold");
   const [condition, setCondition] = useState("");
   const [dateSold, setDateSold] = useState("");
   return (
-    <div className="grid gap-2 rounded-lg border p-3">
+    <form
+      className="grid gap-2 rounded-lg border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!label.trim() || price <= 0) return;
+        onAdd({
+          id: `comp-${Date.now()}`,
+          label: label.trim(),
+          price,
+          source: source.trim() || "eBay AU sold",
+          condition: condition.trim(),
+          dateSold,
+          match: "close",
+          excluded: false,
+        });
+        setLabel("");
+        setPrice(0);
+        setCondition("");
+        setDateSold("");
+      }}
+    >
       <p className="text-sm font-medium">Add a sold comp</p>
       <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What sold" />
       <div className="grid grid-cols-2 gap-2">
-        <Input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Sold price ($)" aria-label="Sold price" />
+        <MoneyInput id="comp-price" value={price} onChange={setPrice} ariaLabel="Sold price" />
         <Input type="date" value={dateSold} onChange={(e) => setDateSold(e.target.value)} aria-label="Date sold" />
         <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Source" aria-label="Source" />
         <Input value={condition} onChange={(e) => setCondition(e.target.value)} placeholder="Condition" aria-label="Condition" />
       </div>
-      <Button
-        size="sm"
-        disabled={!label.trim() || !price}
-        onClick={() => {
-          onAdd({
-            id: `comp-${Date.now()}`,
-            label: label.trim(),
-            price: Number(price) || 0,
-            source: source.trim() || "eBay AU sold",
-            condition: condition.trim(),
-            dateSold,
-            match: "close",
-            excluded: false,
-          });
-          setLabel("");
-          setPrice("");
-          setCondition("");
-          setDateSold("");
-        }}
-      >
+      <Button type="submit" size="sm" disabled={!label.trim() || price <= 0}>
         <Plus /> Add comp
       </Button>
-    </div>
+    </form>
   );
 }

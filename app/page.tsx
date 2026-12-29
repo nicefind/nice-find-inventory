@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -29,13 +29,19 @@ import { MobileNav } from "@/components/mobile-nav";
 import { SiteHeader } from "@/components/site-header";
 import { ShootFlow } from "@/components/shoot/shoot-flow";
 import { PhotoDropzone } from "@/components/photo-dropzone";
+import { MoneyInput } from "@/components/money-input";
+import { PlatformChips } from "@/components/platform-chips";
+import { CopyButton } from "@/components/copy-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
+  SHOOT_STAGES,
   loadBatches,
   loadBatchesFromSupabase,
   loadShootItems,
   loadShootItemsFromSupabase,
   type ShootBatch,
   type ShootItem,
+  type ShootStageId,
 } from "@/lib/shoot";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -51,7 +57,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -74,6 +80,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   CATEGORIES,
+  CONDITIONS,
   PLATFORM_NAMES,
   aud,
   daysListed,
@@ -81,12 +88,15 @@ import {
   earliestListedDate,
   emptyItem,
   emptyPlatforms,
+  isSold,
   isStale,
   itemProfit,
   newItemId,
   newLibraryId,
   normaliseCategory,
+  normaliseCondition,
   potentialProfit,
+  todayLocal,
   withDerivedStatus,
   type Category,
   type Item,
@@ -98,74 +108,11 @@ import {
 } from "../lib/types";
 import { deletePhotoFromSupabase, getSupabase, isSupabaseConfigured, uploadPhotoToSupabase } from "../lib/supabase";
 import { resizeImageFile } from "../lib/images";
-import { platformDescription } from "../lib/platformCopy";
+import { platformDescription, sanitizeStoredCopy } from "../lib/platformCopy";
 
 const LOCAL_KEY = "nice-find-items-v1";
 const LOCAL_LIBRARY_KEY = "nice-find-library-v1";
 const GOAL = 50000;
-const WEEKLY_PACE = 962;
-
-/**
- * Money field that behaves while typing: zero shows as an empty field
- * with a 0 placeholder (no stuck leading 0 to delete), and partial
- * entries like "0." or "12.5" survive keystrokes. The parent still
- * receives a number on every change.
- */
-function MoneyInput(props: {
-  id: string;
-  value: number;
-  onChange: (value: number) => void;
-  autoFocus?: boolean;
-}) {
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (props.value === 0 ? "" : String(props.value));
-  return (
-    <Input
-      id={props.id}
-      type="number"
-      inputMode="decimal"
-      min="0"
-      step="0.01"
-      placeholder="0"
-      autoFocus={props.autoFocus}
-      value={shown}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        props.onChange(Number.isFinite(n) ? n : 0);
-      }}
-      onBlur={() => setText(null)}
-    />
-  );
-}
-
-
-/** Segmented platform picker — the one choice a sale event ever asks. */
-function PlatformChips(props: {
-  value: PlatformName;
-  onChange: (p: PlatformName) => void;
-  order?: PlatformName[];
-}) {
-  const order = props.order ?? PLATFORM_NAMES;
-  return (
-    <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Platform">
-      {order.map((p) => (
-        <Button
-          key={p}
-          type="button"
-          size="sm"
-          variant={props.value === p ? "default" : "outline"}
-          className="min-w-0 rounded-full whitespace-normal"
-          aria-pressed={props.value === p}
-          onClick={() => props.onChange(p)}
-        >
-          {p}
-        </Button>
-      ))}
-    </div>
-  );
-}
 
 /** Tap-to-edit text: looks like text until hover/focus, autosaves on
  *  blur/Enter, Escape reverts. Replaces the edit-form modal. */
@@ -192,13 +139,13 @@ function InlineText(props: {
         title="Tap to edit"
         onClick={() => setEditing(true)}
         className={cn(
-          "group/inline min-w-0 max-w-full text-left break-words whitespace-pre-wrap underline-offset-4 hover:underline hover:decoration-dotted focus-visible:underline",
+          "group/inline min-h-11 min-w-0 max-w-full py-1 text-left break-words whitespace-pre-wrap underline-offset-4 hover:underline hover:decoration-dotted focus-visible:underline",
           !props.value && "text-muted-foreground italic",
           props.className,
         )}
       >
         {props.value || props.placeholder || "—"}
-        <Pencil className="ml-1.5 inline size-3.5 shrink-0 align-baseline text-muted-foreground opacity-0 transition-opacity group-hover/inline:opacity-100" />
+        <Pencil className="ml-1.5 inline size-3.5 shrink-0 align-baseline text-muted-foreground opacity-60" />
       </button>
     );
   }
@@ -248,12 +195,12 @@ function InlineMoney(props: {
           setEditing(true);
         }}
         className={cn(
-          "group/inline min-w-0 text-left tabular-nums underline-offset-4 hover:underline hover:decoration-dotted focus-visible:underline",
+          "group/inline min-h-11 min-w-0 py-1 text-left tabular-nums underline-offset-4 hover:underline hover:decoration-dotted focus-visible:underline",
           props.className,
         )}
       >
         {props.display ?? aud(props.value)}
-        <Pencil className="ml-1.5 inline size-3.5 shrink-0 align-baseline text-muted-foreground opacity-0 transition-opacity group-hover/inline:opacity-100" />
+        <Pencil className="ml-1.5 inline size-3.5 shrink-0 align-baseline text-muted-foreground opacity-60" />
       </button>
     );
   }
@@ -380,14 +327,14 @@ function fromRow(row: Record<string, unknown>): Item {
     if (platforms[name]) merged[name] = { ...merged[name], ...(platforms[name] as PlatformInfo) };
   }
   // Partial-sale bookkeeping rides inside the platforms jsonb (no schema change).
-  const meta = (platforms._meta as { parentId?: string; costUnknown?: boolean } | undefined) || {};
+  const meta = (platforms._meta as { parentId?: string; costUnknown?: boolean; copy?: Item["copy"] } | undefined) || {};
   return withDerivedStatus({
     id: String(row.id ?? newItemId()),
     title: String(row.title ?? ""),
     description: String(row.description ?? ""),
     category: normaliseCategory(row.category),
     eraBrand: String(row.era_brand ?? ""),
-    condition: String(row.condition ?? ""),
+    condition: normaliseCondition(String(row.condition ?? "")),
     completeness: String(row.completeness ?? ""),
     cost: Number(row.cost ?? 0),
     askingPrice: Number(row.asking_price ?? 0),
@@ -409,6 +356,7 @@ function fromRow(row: Record<string, unknown>): Item {
     ebayDraftStatus: (row.ebay_draft_status as "" | "draft" | "published") || "",
     parentId: meta.parentId || undefined,
     costUnknown: meta.costUnknown || undefined,
+    copy: meta.copy || undefined,
   });
 }
 
@@ -441,8 +389,8 @@ function toRow(item: Item): Record<string, unknown> {
     price_notes: item.priceNotes,
     platforms: {
       ...item.platforms,
-      ...(item.parentId || item.costUnknown
-        ? { _meta: { parentId: item.parentId, costUnknown: item.costUnknown } }
+      ...(item.parentId || item.costUnknown || item.copy
+        ? { _meta: { parentId: item.parentId, costUnknown: item.costUnknown, copy: item.copy } }
         : {}),
     },
     photos: item.photos,
@@ -455,14 +403,6 @@ function toRow(item: Item): Record<string, unknown> {
   return row;
 }
 
-// Today's date in local YYYY-MM-DD, for defaulting a sold date.
-function todayLocal(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
 function csvCell(v: string | number): string {
   const s = String(v ?? "");
   return `"${s.replace(/"/g, '""')}"`;
@@ -472,17 +412,14 @@ function csvCell(v: string | number): string {
 function stageLabel(item: Item): string {
   const status = deriveItemStatus(item);
   if (status === "Sold") return "Sold";
+  if (status !== "Listed" && item.photos.length > 0 && item.askingPrice <= 0) return "Needs price";
   if (status === "To photograph") return "Needs photo";
   if (status === "To list") return "Ready to list";
   const n = listedPlatforms(item).length;
   return n > 0 ? `Listed on ${n} place${n === 1 ? "" : "s"}` : "Listed";
 }
 
-function listedCount(item: Item): number {
-  return PLATFORM_NAMES.filter((p) => item.platforms[p].status === "Listed").length;
-}
-
-type Chip = "all" | "needs-photo" | "to-list" | "listed" | "sold" | "stale";
+type Chip = "all" | "needs-photo" | "needs-price" | "to-list" | "listed" | "sold" | "stale";
 
 interface ConfirmState {
   title: string;
@@ -494,6 +431,7 @@ interface ConfirmState {
 const CHIPS: { id: Chip; label: string }[] = [
   { id: "all", label: "All" },
   { id: "needs-photo", label: "Needs photo" },
+  { id: "needs-price", label: "Needs price" },
   { id: "to-list", label: "Ready to list" },
   { id: "listed", label: "Listed" },
   { id: "sold", label: "Sold" },
@@ -503,10 +441,25 @@ const CHIPS: { id: Chip; label: string }[] = [
 export default function Home() {
   const [items, setItems] = useState<Item[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
+  function claimBusy(key: string): boolean {
+    if (busyRef.current) return false;
+    busyRef.current = key;
+    setBusy(key);
+    return true;
+  }
+  function releaseBusy() {
+    busyRef.current = null;
+    setBusy(null);
+  }
   const [search, setSearch] = useState("");
   const [chip, setChip] = useState<Chip>("all");
   const [catFilter, setCatFilter] = useState("All");
+  const [platformFilter, setPlatformFilter] = useState<PlatformName | "All">("All");
+  const [ageFilter, setAgeFilter] = useState<{ min: number; max: number; label: string } | null>(null);
   const [sort, setSort] = useState("newest");
   const [tab, setTab] = useState<"stock" | "photos" | "dashboard" | "shoot">("dashboard");
   const [library, setLibrary] = useState<LibraryPhoto[]>([]);
@@ -520,6 +473,7 @@ export default function Home() {
   // owns the real state; this refreshes whenever Home is shown.
   const [homeBatches, setHomeBatches] = useState<ShootBatch[]>([]);
   const [homeShootItems, setHomeShootItems] = useState<ShootItem[]>([]);
+  const [shootSnapshotLoaded, setShootSnapshotLoaded] = useState(false);
   const [findRequests, setFindRequests] = useState<
     { id: string; created_at: string; name: string; email: string; phone: string; looking_for: string; category: string; condition: string; max_price: number | null; details: string; status: string }[]
   >([]);
@@ -542,9 +496,11 @@ export default function Home() {
   const [partialWhat, setPartialWhat] = useState("");
   const [partialAmount, setPartialAmount] = useState(0);
   const [partialPlatform, setPartialPlatform] = useState<PlatformName>("Marketplace");
+  const [partialDate, setPartialDate] = useState(todayLocal());
   const [soldFor, setSoldFor] = useState<Item | null>(null);
   const [soldPlatform, setSoldPlatform] = useState<PlatformName>("Marketplace");
   const [soldPriceInput, setSoldPriceInput] = useState(0);
+  const [soldDateInput, setSoldDateInput] = useState(todayLocal());
   // Three-field add item.
   const [addOpen, setAddOpen] = useState(false);
   const [addId, setAddId] = useState("");
@@ -557,58 +513,73 @@ export default function Home() {
   const [priceEditValue, setPriceEditValue] = useState(0);
   // Sell-panel listing URL is a draft until Mark listed is tapped.
   const [urlDraft, setUrlDraft] = useState("");
-  // One confirm dialog for every destructive action (delete, publish, $0 price).
+  // One confirm dialog for every destructive action.
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  // Routing (#9): hash owns tab/item/batch/stage/chip/filters.
+  const [shootRoute, setShootRoute] = useState<{ batchId: string | null; stage: ShootStageId }>({
+    batchId: null,
+    stage: "upload",
+  });
+  const [pendingNewShoot, setPendingNewShoot] = useState(false);
+  const [attachPhoto, setAttachPhoto] = useState<LibraryPhoto | null>(null);
+  const [attachSearch, setAttachSearch] = useState("");
+  const [findBusy, setFindBusy] = useState<string | null>(null);
+  const [fixLinkOpen, setFixLinkOpen] = useState(false);
+  const scrollByHash = useRef(new Map<string, number>());
+  const currentHash = useRef("");
 
-  // Load items once.
-  useEffect(() => {
-    async function load() {
-      const supabase = getSupabase();
-      if (supabase) {
-        const { data, error: err } = await supabase
-          .from("items")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (err) {
-          setError(`Could not load from Supabase: ${err.message}. Check your env vars and that supabase/schema.sql has been run.`);
-        } else {
-          setItems((data || []).map((r) => fromRow(r as Record<string, unknown>)));
-        }
-        // Photo library lives in its own table (added in P1). If it is not
-        // there yet, the schema has not been re-run — say so in the Photos tab.
-        const { data: lib, error: libErr } = await supabase
-          .from("library_photos")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (libErr) {
-          setLibraryMissing(true);
-        } else {
-          setLibrary((lib || []).map((r) => ({
-            id: String((r as Record<string, unknown>).id ?? newLibraryId()),
-            url: String((r as Record<string, unknown>).url ?? ""),
-            path: String((r as Record<string, unknown>).path ?? ""),
-            createdAt: String((r as Record<string, unknown>).created_at ?? new Date().toISOString()),
-          })));
-        }
-      } else {
-        try {
-          const raw = localStorage.getItem(LOCAL_KEY);
-          if (raw)
-            setItems(
-              (JSON.parse(raw) as Item[]).map((i) =>
-                withDerivedStatus({ ...emptyItem(), ...i, platforms: { ...emptyPlatforms(), ...i.platforms } }),
-              ),
-            );
-          const rawLib = localStorage.getItem(LOCAL_LIBRARY_KEY);
-          if (rawLib) setLibrary(JSON.parse(rawLib) as LibraryPhoto[]);
-        } catch {
-          setItems([]);
-        }
+  // Load items once. Failure is its own state with retry — never an
+  // empty shop with sample offers into a real database (#3).
+  const loadAll = useCallback(async () => {
+    setLoaded(false);
+    setLoadError("");
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data, error: err } = await supabase
+        .from("items")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (err) {
+        setLoadError(`Could not load from Supabase: ${err.message}. Check your env vars and that supabase/schema.sql has been run.`);
+        setLoaded(true);
+        return;
       }
-      setLoaded(true);
+      setItems((data || []).map((r) => fromRow(r as Record<string, unknown>)));
+      const { data: lib, error: libErr } = await supabase
+        .from("library_photos")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (libErr) {
+        setLibraryMissing(true);
+      } else {
+        setLibrary((lib || []).map((r) => ({
+          id: String((r as Record<string, unknown>).id ?? newLibraryId()),
+          url: String((r as Record<string, unknown>).url ?? ""),
+          path: String((r as Record<string, unknown>).path ?? ""),
+          createdAt: String((r as Record<string, unknown>).created_at ?? new Date().toISOString()),
+        })));
+      }
+    } else {
+      try {
+        const raw = localStorage.getItem(LOCAL_KEY);
+        if (raw)
+          setItems(
+            (JSON.parse(raw) as Item[]).map((i) =>
+              withDerivedStatus({ ...emptyItem(), ...i, platforms: { ...emptyPlatforms(), ...i.platforms } }),
+            ),
+          );
+        const rawLib = localStorage.getItem(LOCAL_LIBRARY_KEY);
+        if (rawLib) setLibrary(JSON.parse(rawLib) as LibraryPhoto[]);
+      } catch {
+        setItems([]);
+      }
     }
-    load();
+    setLoaded(true);
   }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
   // Local demo mode: persist to localStorage whenever items change.
   useEffect(() => {
@@ -633,7 +604,7 @@ export default function Home() {
 
 
   useEffect(() => {
-    if (tab !== "dashboard") return;
+    if (tab !== "dashboard" && tab !== "photos") return;
     let cancelled = false;
     (async () => {
       const [batches, shootItems] = await Promise.all([
@@ -643,13 +614,15 @@ export default function Home() {
       if (cancelled) return;
       setHomeBatches(batches ?? loadBatches());
       setHomeShootItems(shootItems ?? loadShootItems());
+      setShootSnapshotLoaded(true);
       const supabase = getSupabase();
       if (supabase) {
-        const { data } = await supabase
+        const { data, error: frErr } = await supabase
           .from("find_requests")
           .select("*")
           .order("created_at", { ascending: false });
         if (!cancelled && data) setFindRequests(data as typeof findRequests);
+        if (!cancelled && frErr) setError(`Could not load Find Requests: ${frErr.message}`);
       }
     })();
     return () => {
@@ -657,27 +630,31 @@ export default function Home() {
     };
   }, [tab]);
 
-  // URLs already attached to an item, so the library can mark them "Used".
-  const usedPhotoUrls = useMemo(
-    () => new Set(items.flatMap((i) => i.photos)),
-    [items],
+  // Used = on a Stock item OR in a shoot batch/item (#15 truthful counts).
+  const usedPhotoUrls = useMemo(() => new Set(items.flatMap((i) => i.photos)), [items]);
+  const usedPhotoIds = useMemo(
+    () =>
+      new Set([
+        ...homeShootItems.flatMap((i) => i.photoIds),
+        ...homeBatches.flatMap((b) => b.photoIds),
+      ]),
+    [homeShootItems, homeBatches],
   );
-  const unusedLibraryCount = library.filter((p) => !usedPhotoUrls.has(p.url)).length;
+  const photoUsed = useCallback(
+    (photo: LibraryPhoto) => usedPhotoUrls.has(photo.url) || usedPhotoIds.has(photo.id),
+    [usedPhotoUrls, usedPhotoIds],
+  );
+  const unusedLibraryCount = library.filter((p) => !photoUsed(p)).length;
 
 
   const dashboard = useMemo(() => {
-    const unsold = items.filter((i) => deriveItemStatus(i) !== "Sold");
-    const sold = items.filter((i) => deriveItemStatus(i) === "Sold" || i.soldPrice > 0);
+    const unsold = items.filter((i) => !isSold(i));
+    const sold = items.filter((i) => isSold(i));
     const totalStockCost = unsold.reduce((s, i) => s + (i.cost || 0), 0);
     const totalListedValue = items
       .filter((i) => deriveItemStatus(i) === "Listed")
       .reduce((s, i) => s + (i.askingPrice || 0), 0);
     const totalSold = sold.reduce((s, i) => s + (i.soldPrice || 0), 0);
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    const soldThisWeek = sold
-      .filter((i) => i.soldDate && new Date(i.soldDate) >= weekAgo)
-      .reduce((s, i) => s + (i.soldPrice || 0), 0);
     const profit = sold.reduce((s, i) => s + (itemProfit(i) ?? 0), 0);
     const knownCostSold = sold.filter((i) => itemProfit(i) !== null).reduce((s, i) => s + (i.soldPrice || 0), 0);
     const staleCount = items.filter((i) => isStale(i)).length;
@@ -685,7 +662,6 @@ export default function Home() {
     const toList = items.filter((i) => deriveItemStatus(i) === "To list").length;
     const listedCount = items.filter((i) => deriveItemStatus(i) === "Listed").length;
     const unpriced = items.filter((i) => deriveItemStatus(i) !== "Sold" && i.askingPrice <= 0).length;
-    const ebayDrafts = items.filter((i) => i.ebayDraftStatus === "draft").length;
     // Sales by calendar month, last 6 months (real sold dates only — no
     // invented history, so early months may legitimately be $0).
     const monthlySold: { label: string; total: number }[] = [];
@@ -701,28 +677,6 @@ export default function Home() {
           .reduce((s, i) => s + (i.soldPrice || 0), 0),
       });
     }
-    // Unsold stock by category: count + asking value.
-    const byCategory = CATEGORIES.map((c) => {
-      const cat = items.filter((i) => i.category === c && deriveItemStatus(i) !== "Sold");
-      return {
-        category: c,
-        count: cat.length,
-        value: cat.reduce((s, i) => s + (i.askingPrice || 0), 0),
-      };
-    }).filter((c) => c.count > 0);
-    // Where listed stock actually sits, per platform.
-    const byPlatform = PLATFORM_NAMES.map((p) => ({
-      platform: p,
-      count: items.filter((i) => i.platforms[p]?.status === "Listed").length,
-    }));
-    const staleItems = items
-      .filter((i) => isStale(i))
-      .sort((a, b) => (daysListed(b) ?? 0) - (daysListed(a) ?? 0))
-      .slice(0, 5);
-    const needsPhotoItems = items
-      .filter((i) => deriveItemStatus(i) === "To photograph")
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(0, 5);
     const recentSold = [...sold]
       .sort((a, b) => (b.soldDate || "").localeCompare(a.soldDate || ""))
       .slice(0, 5);
@@ -749,16 +703,32 @@ export default function Home() {
       };
     }).filter((c) => c.soldCount > 0 || c.stockCount > 0)
       .sort((a, b) => b.profitAmt - a.profitAmt);
-    // Platform profit split (sold there).
+    // Platform profit split (sold there). Listed counts exclude
+    // sold-elsewhere takedown listings so Home numbers reconcile (#4);
+    // sales with no platform recorded get their own row, not a silent gap.
     const platformPerf = PLATFORM_NAMES.map((pl) => {
       const there = sold.filter((i) => i.platforms[pl]?.status === "Sold");
       return {
-        platform: pl, count: there.length,
+        platform: pl as string, count: there.length,
         soldAmt: there.reduce((sum, i) => sum + (i.soldPrice || 0), 0),
         profitAmt: there.reduce((sum, i) => sum + (itemProfit(i) ?? 0), 0),
-        listedCount: items.filter((i) => i.platforms[pl]?.status === "Listed").length,
+        listedCount: items.filter(
+          (i) => deriveItemStatus(i) === "Listed" && i.platforms[pl]?.status === "Listed",
+        ).length,
       };
     });
+    const noPlatformSold = sold.filter(
+      (i) => !PLATFORM_NAMES.some((pl) => i.platforms[pl]?.status === "Sold"),
+    );
+    if (noPlatformSold.length > 0) {
+      platformPerf.push({
+        platform: "No platform recorded",
+        count: noPlatformSold.length,
+        soldAmt: noPlatformSold.reduce((sum, i) => sum + (i.soldPrice || 0), 0),
+        profitAmt: noPlatformSold.reduce((sum, i) => sum + (itemProfit(i) ?? 0), 0),
+        listedCount: 0,
+      });
+    }
     // Ageing of listed stock, in dollars.
     const ageing = [
       { label: "0–14 days", min: 0, max: 14 },
@@ -777,14 +747,12 @@ export default function Home() {
     const realisation = realised.length
       ? (realised.reduce((sum, i) => sum + i.soldPrice, 0) / realised.reduce((sum, i) => sum + i.askingPrice, 0)) * 100
       : null;
-    const weeksToGo = totalSold >= GOAL ? 0 : Math.ceil((GOAL - totalSold) / WEEKLY_PACE);
-    const pacePct = Math.min(100, (soldThisWeek / WEEKLY_PACE) * 100);
     const marginPct = knownCostSold > 0 ? (profit / knownCostSold) * 100 : 0;
     return {
-      totalStockCost, totalListedValue, totalSold, soldThisWeek, profit, staleCount,
+      totalStockCost, totalListedValue, totalSold, profit, staleCount,
       soldCount: sold.length, needsPhoto, toList, listedCount,
-      monthlySold, byCategory, byPlatform, staleItems, needsPhotoItems, recentSold,
-      weeksToGo, pacePct, marginPct, unpriced, ebayDrafts, catPerf, platformPerf, ageing, realisation,
+      monthlySold, recentSold,
+      marginPct, unpriced, catPerf, platformPerf, ageing, realisation,
     };
   }, [items]);
 
@@ -793,18 +761,39 @@ export default function Home() {
     let list = items.filter((i) => {
       if (catFilter !== "All" && i.category !== catFilter) return false;
       if (chip === "needs-photo" && deriveItemStatus(i) !== "To photograph") return false;
+      if (chip === "needs-price" && (isSold(i) || i.askingPrice > 0)) return false;
       if (chip === "to-list" && deriveItemStatus(i) !== "To list") return false;
       if (chip === "listed" && deriveItemStatus(i) !== "Listed") return false;
-      if (chip === "sold" && deriveItemStatus(i) !== "Sold") return false;
+      if (chip === "sold" && !isSold(i)) return false;
       if (chip === "stale" && !isStale(i)) return false;
+      if (platformFilter !== "All") {
+        const wanted = chip === "sold" ? "Sold" : "Listed";
+        if (i.platforms[platformFilter]?.status !== wanted) return false;
+        if (wanted === "Listed" && deriveItemStatus(i) !== "Listed") return false;
+      }
+      if (ageFilter) {
+        const d = daysListed(i);
+        if (deriveItemStatus(i) !== "Listed" || d === null || d < ageFilter.min || d > ageFilter.max)
+          return false;
+      }
       if (q) {
-        const hay = `${i.title} ${i.description} ${i.eraBrand} ${i.source} ${i.category} ${i.pickupLocation}`.toLowerCase();
+        const hay = [
+          i.title, i.description, i.eraBrand, i.source, i.category, i.pickupLocation,
+          i.condition, i.completeness, i.priceNotes,
+          String(i.askingPrice || ""), String(i.soldPrice || ""),
+          ...PLATFORM_NAMES.map((pl) => `${pl} ${i.platforms[pl]?.status ?? ""} ${i.platforms[pl]?.url ?? ""}`),
+        ].join(" ").toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     list = [...list];
     if (sort === "newest") list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (sort === "title") list.sort((a, b) => a.title.localeCompare(b.title));
+    if (sort === "price-high")
+      list.sort((a, b) => (isSold(b) ? b.soldPrice : b.askingPrice) - (isSold(a) ? a.soldPrice : a.askingPrice));
+    if (sort === "price-low")
+      list.sort((a, b) => (isSold(a) ? a.soldPrice : a.askingPrice) - (isSold(b) ? b.soldPrice : b.askingPrice));
     if (sort === "oldest-listed") {
       list.sort((a, b) => {
         const da = earliestListedDate(a);
@@ -815,9 +804,15 @@ export default function Home() {
         return da.localeCompare(db);
       });
     }
-    if (sort === "highest-profit") list.sort((a, b) => potentialProfit(b) - potentialProfit(a));
+    // Sold rank by realised profit, unsold by potential — never mixed (#12).
+    if (sort === "highest-profit")
+      list.sort((a, b) => {
+        const pa = isSold(a) ? (itemProfit(a) ?? 0) : potentialProfit(a);
+        const pb = isSold(b) ? (itemProfit(b) ?? 0) : potentialProfit(b);
+        return pb - pa;
+      });
     return list;
-  }, [items, search, catFilter, chip, sort]);
+  }, [items, search, catFilter, chip, sort, platformFilter, ageFilter]);
 
   const listedItemsCount = items.filter((i) => deriveItemStatus(i) === "Listed").length;
 
@@ -866,6 +861,7 @@ export default function Home() {
     setPartialWhat("");
     setPartialAmount(0);
     setPartialPlatform("Marketplace");
+    setPartialDate(todayLocal());
     setPartialFor(parent);
   }
 
@@ -873,50 +869,64 @@ export default function Home() {
    *  Two fields in; child sale record + stale flag on the parent out. */
   async function recordPartialSale() {
     if (!partialFor || !partialWhat.trim() || partialAmount <= 0) return;
-    const parent = partialFor === "standalone" ? null : partialFor;
-    const today = todayLocal();
-    const child: Item = {
-      ...emptyItem(),
-      title: partialWhat.trim(),
-      category: parent?.category ?? "Other Vintage",
-      eraBrand: parent?.eraBrand ?? "",
-      cost: 0,
-      costUnknown: true,
-      parentId: parent?.id,
-      askingPrice: 0,
-      soldPrice: partialAmount,
-      soldDate: today,
-      platforms: {
-        ...emptyPlatforms(),
-        [partialPlatform]: { status: "Sold", listedDate: "", url: "" },
-      },
-    };
-    if (!(await saveItem(child))) return;
-    let parentSnapshot: Item | null = null;
-    if (parent) {
-      const toFlag = listedPlatforms(parent).includes(partialPlatform)
-        ? [partialPlatform]
-        : listedPlatforms(parent);
-      if (toFlag.length > 0) {
-        parentSnapshot = parent;
-        const platforms = { ...parent.platforms };
-        for (const p of toFlag) platforms[p] = { ...platforms[p], staleSince: today };
-        await saveItem({ ...parent, platforms });
-      }
-    }
-    setPartialFor(null);
-    toast.success(`Recorded ${aud(partialAmount)} sale on ${partialPlatform}`, {
-      duration: 10000,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          void (async () => {
-            await deleteItemRecord(child.id);
-            if (parentSnapshot) await saveItem(parentSnapshot);
-          })();
+    if (!claimBusy("partial-sale")) return;
+    try {
+      const parent = partialFor === "standalone" ? null : partialFor;
+      const date = partialDate || todayLocal();
+      const child: Item = {
+        ...emptyItem(),
+        title: partialWhat.trim(),
+        category: parent?.category ?? "Other Vintage",
+        eraBrand: parent?.eraBrand ?? "",
+        cost: 0,
+        costUnknown: true,
+        parentId: parent?.id,
+        askingPrice: 0,
+        soldPrice: partialAmount,
+        soldDate: date,
+        platforms: {
+          ...emptyPlatforms(),
+          [partialPlatform]: { status: "Sold", listedDate: "", url: "" },
         },
-      },
-    });
+      };
+      if (!(await saveItem(child))) return;
+      let parentSnapshot: Item | null = null;
+      let parentFlagFailed = false;
+      if (parent) {
+        const toFlag = listedPlatforms(parent).includes(partialPlatform)
+          ? [partialPlatform]
+          : listedPlatforms(parent);
+        if (toFlag.length > 0) {
+          parentSnapshot = parent;
+          const platforms = { ...parent.platforms };
+          for (const pl of toFlag) platforms[pl] = { ...platforms[pl], staleSince: date };
+          // Checked, not ignored (#19): the sale stands, the flag failure is loud.
+          if (!(await saveItem({ ...parent, platforms }))) parentFlagFailed = true;
+        }
+      }
+      setPartialFor(null);
+      if (parentFlagFailed && parent) {
+        toast.error("Sale recorded, but the bundle's “part sold” flag did not save — open the bundle and check its listing.", {
+          duration: 12000,
+          action: { label: "Open bundle", onClick: () => openItem(parent.id) },
+        });
+        return;
+      }
+      toast.success(`Recorded ${aud(partialAmount)} sale on ${partialPlatform}`, {
+        duration: 10000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void (async () => {
+              await deleteItemRecord(child.id);
+              if (parentSnapshot) await saveItem(parentSnapshot);
+            })();
+          },
+        },
+      });
+    } finally {
+      releaseBusy();
+    }
   }
 
   function openSoldSheet(item: Item) {
@@ -924,6 +934,7 @@ export default function Home() {
     const listed = listedPlatforms(item);
     setSoldPlatform(listed[0] ?? "Marketplace");
     setSoldPriceInput(item.askingPrice);
+    setSoldDateInput(todayLocal());
     setSoldFor(item);
   }
 
@@ -931,27 +942,95 @@ export default function Home() {
    *  live listings flagged for takedown, shop drops it via derived status. */
   async function confirmSold() {
     if (!soldFor || soldPriceInput <= 0) return;
-    const snapshot = soldFor;
-    const platforms = { ...snapshot.platforms };
-    for (const p of PLATFORM_NAMES) {
-      if (p === soldPlatform) {
-        platforms[p] = { ...platforms[p], status: "Sold", needsTakedown: undefined, staleSince: undefined };
-      } else if (platforms[p].status === "Listed") {
-        platforms[p] = { ...platforms[p], needsTakedown: true };
+    if (!claimBusy("mark-sold")) return;
+    try {
+      const snapshot = soldFor;
+      const platforms = { ...snapshot.platforms };
+      for (const pl of PLATFORM_NAMES) {
+        if (pl === soldPlatform) {
+          platforms[pl] = { ...platforms[pl], status: "Sold", needsTakedown: undefined, staleSince: undefined };
+        } else if (platforms[pl].status === "Listed") {
+          platforms[pl] = { ...platforms[pl], needsTakedown: true };
+        }
       }
+      const ok = await saveItem({
+        ...snapshot,
+        platforms,
+        soldPrice: soldPriceInput,
+        soldDate: soldDateInput || todayLocal(),
+      });
+      if (!ok) return;
+      setSoldFor(null);
+      toast.success(`Sold on ${soldPlatform} for ${aud(soldPriceInput)}`, {
+        duration: 10000,
+        action: { label: "Undo", onClick: () => void saveItem(snapshot) },
+      });
+    } finally {
+      releaseBusy();
     }
-    const ok = await saveItem({
-      ...snapshot,
-      platforms,
-      soldPrice: soldPriceInput,
-      soldDate: todayLocal(),
-    });
-    if (!ok) return;
-    setSoldFor(null);
-    toast.success(`Sold on ${soldPlatform} for ${aud(soldPriceInput)}`, {
-      duration: 10000,
-      action: { label: "Undo", onClick: () => void saveItem(snapshot) },
-    });
+  }
+
+  /** Undo a sale after the toast is gone (#7). Sold platform returns to
+   *  Listed when it was listed there (URL/date intact), else Not listed;
+   *  takedown flags clear; sold price/date clear. Partial-sale records
+   *  undo by deleting the record and clearing the parent flag. */
+  async function undoSale(item: Item) {
+    if (!claimBusy("undo-sale")) return;
+    try {
+      const snapshot = item;
+      if (item.parentId) {
+        const parent = items.find((i) => i.id === item.parentId) || null;
+        const parentSnapshot = parent;
+        if (!(await deleteItemRecord(item.id))) return;
+        if (parent) {
+          const platforms = { ...parent.platforms };
+          let changed = false;
+          for (const pl of PLATFORM_NAMES) {
+            if (platforms[pl]?.staleSince) {
+              platforms[pl] = { ...platforms[pl], staleSince: undefined };
+              changed = true;
+            }
+          }
+          if (changed) await saveItem({ ...parent, platforms });
+        }
+        navigate(stockHash(), false, true);
+        toast.success("Sale undone — record removed", {
+          duration: 10000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void (async () => {
+                await saveItem(snapshot);
+                if (parentSnapshot) await saveItem(parentSnapshot);
+              })();
+            },
+          },
+        });
+        return;
+      }
+      const platforms = { ...item.platforms };
+      for (const pl of PLATFORM_NAMES) {
+        const info = platforms[pl];
+        if (info?.status === "Sold") {
+          platforms[pl] = {
+            ...info,
+            status: info.url || info.listedDate ? "Listed" : "Draft",
+            needsTakedown: undefined,
+            staleSince: undefined,
+          };
+        } else if (info?.needsTakedown) {
+          platforms[pl] = { ...info, needsTakedown: undefined };
+        }
+      }
+      const ok = await saveItem({ ...item, platforms, soldPrice: 0, soldDate: "", status: "To photograph" });
+      if (!ok) return;
+      toast.success("Sale undone", {
+        duration: 10000,
+        action: { label: "Undo", onClick: () => void saveItem(snapshot) },
+      });
+    } finally {
+      releaseBusy();
+    }
   }
 
   function handleDelete(id: string, title: string) {
@@ -986,74 +1065,6 @@ export default function Home() {
       ...item,
       platforms: { ...item.platforms, [platform]: { ...item.platforms[platform], ...patch } },
     });
-  }
-
-  /** Patch one item in local state (the eBay API routes already saved it
-   *  to Supabase — this just keeps the screen in step). */
-  function patchItem(id: string, patch: Partial<Item>) {
-    setItems((prev) =>
-      prev.map((i) => (i.id === id ? withDerivedStatus({ ...i, ...patch }) : i)),
-    );
-  }
-
-  /** Send this item to eBay as a draft. Nothing goes live — the draft
-   *  sits unpublished on eBay until Mitch taps "Publish on eBay". */
-  async function sendEbayDraft(item: Item) {
-    try {
-      const res = await fetch("/api/ebay/draft", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId: item.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Could not send the draft to eBay.");
-        return;
-      }
-      patchItem(item.id, { ebayOfferId: data.offerId, ebayDraftStatus: "draft" });
-      toast.success("Draft sent to eBay — not live yet");
-    } catch {
-      toast.error("Could not reach the app — check your connection and try again.");
-    }
-  }
-
-  /** Publish the eBay draft — the one step that makes the listing live.
-   *  Only ever runs from an explicit tap, after a confirm. */
-  function publishEbay(item: Item) {
-    setConfirm({
-      title: "Publish on eBay?",
-      description: `Publish this draft on eBay at ${aud(item.askingPrice)}? Buyers will see it straight away.`,
-      actionLabel: "Publish on eBay",
-      action: () => {
-        void doPublishEbay(item);
-      },
-    });
-  }
-
-  async function doPublishEbay(item: Item) {
-    try {
-      const res = await fetch("/api/ebay/publish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId: item.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Could not publish the draft on eBay.");
-        return;
-      }
-      patchItem(item.id, {
-        ebayDraftStatus: "published",
-        platforms: {
-          ...item.platforms,
-          eBay: { status: "Listed", listedDate: todayLocal(), url: data.listingUrl },
-        },
-      });
-      if (data.warning) toast.error(data.warning);
-      toast.success("Published on eBay");
-    } catch {
-      toast.error("Could not reach the app — check your connection and try again.");
-    }
   }
 
   /** Upload files for an item (or a not-yet-saved add), return their URLs. */
@@ -1145,7 +1156,7 @@ export default function Home() {
   /** Remove a photo from the library. If an item already uses it, only the
    * library entry is removed — the file stays so the item keeps its photo. */
   function deleteLibraryPhoto(photo: LibraryPhoto) {
-    const used = usedPhotoUrls.has(photo.url);
+    const used = photoUsed(photo);
     setConfirm({
       title: "Remove this photo from the library?",
       description: used
@@ -1161,7 +1172,7 @@ export default function Home() {
   function deleteSelectedLibraryPhotos() {
     if (!librarySelect || librarySelect.size === 0) return;
     const selected = library.filter((p) => librarySelect.has(p.id));
-    const usedCount = selected.filter((p) => usedPhotoUrls.has(p.url)).length;
+    const usedCount = selected.filter((p) => photoUsed(p)).length;
     setConfirm({
       title: `Remove ${selected.length} photos from the library?`,
       description:
@@ -1171,48 +1182,41 @@ export default function Home() {
       actionLabel: `Remove ${selected.length}`,
       action: () => {
         void (async () => {
+          let removed = 0;
           for (const photo of selected) {
-            await doDeleteLibraryPhoto(photo, usedPhotoUrls.has(photo.url));
+            if (await doDeleteLibraryPhoto(photo, photoUsed(photo), true)) removed += 1;
           }
           setLibrarySelect(null);
+          toast.success(`${removed} photo${removed === 1 ? "" : "s"} removed from the library`);
         })();
       },
     });
   }
 
-  async function doDeleteLibraryPhoto(photo: LibraryPhoto, used: boolean) {
+  async function doDeleteLibraryPhoto(photo: LibraryPhoto, used: boolean, quiet = false): Promise<boolean> {
     const supabase = getSupabase();
     if (supabase) {
       if (!used && photo.path) await deletePhotoFromSupabase(photo.path);
       const { error: err } = await supabase.from("library_photos").delete().eq("id", photo.id);
       if (err) {
         setError(`Could not delete library photo: ${err.message}`);
-        return;
+        return false;
       }
     }
     setLibrary((prev) => prev.filter((p) => p.id !== photo.id));
-    toast.success("Photo removed from the library");
+    if (!quiet) toast.success("Photo removed from the library");
+    return true;
   }
 
   async function loadSamples() {
-    const samples = sampleItems();
-    for (const s of samples) {
-      await saveItem(s);
-    }
-  }
-
-  async function copyText(text: string) {
+    if (!claimBusy("samples")) return;
     try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
+      for (const sample of sampleItems()) {
+        await saveItem(sample);
+      }
+    } finally {
+      releaseBusy();
     }
-    toast.success("Copied to clipboard");
   }
 
   function exportCsv() {
@@ -1239,79 +1243,188 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
-  function openAdd() {
+  function openAdd(photoUrl?: string) {
     setAddId(newItemId());
     setAddTitle("");
     setAddPaid(0);
-    setAddPhotos([]);
+    setAddPhotos(photoUrl ? [photoUrl] : []);
     setError("");
     setAddOpen(true);
   }
 
   async function createAddItem() {
     if (!addTitle.trim()) return;
-    const item: Item = {
-      ...emptyItem(),
-      id: addId || newItemId(),
-      title: addTitle.trim(),
-      cost: addPaid,
-      photos: addPhotos,
+    if (!claimBusy("add-item")) return;
+    try {
+      const item: Item = {
+        ...emptyItem(),
+        id: addId || newItemId(),
+        title: addTitle.trim(),
+        cost: addPaid,
+        photos: addPhotos,
+      };
+      if (!(await saveItem(item))) return;
+      setAddOpen(false);
+      toast.success("Item added");
+      openItem(item.id);
+    } finally {
+      releaseBusy();
+    }
+  }
+
+  /* ---------- Routing (#9) ----------
+   * Hash forms: #home · #stock?chip=listed&cat=…&platform=eBay&age=31-60&q=…&sort=…
+   * #item/<id> · #photos?filter=unused · #shoot · #shoot/<batchId>/<stage>
+   * Legacy #dashboard/#stock/#photos/#shoot still parse. A bad hash
+   * falls back to Home — never a blank screen. Back/Forward work via
+   * hashchange; scroll restores per hash where feasible. */
+  const CHIP_IDS: Chip[] = ["all", "needs-photo", "needs-price", "to-list", "listed", "sold", "stale"];
+
+  function stockHash(over: Partial<{ chip: Chip; cat: string; platform: string; age: string; q: string; sort: string }> = {}): string {
+    const params = new URLSearchParams();
+    const chipV = over.chip ?? chip;
+    if (chipV !== "all") params.set("chip", chipV);
+    const catV = over.cat ?? catFilter;
+    if (catV !== "All") params.set("cat", catV);
+    const platformV = over.platform ?? platformFilter;
+    if (platformV !== "All") params.set("platform", platformV);
+    const ageV = over.age ?? (ageFilter ? `${ageFilter.min}-${ageFilter.max === Infinity ? "" : ageFilter.max}` : "");
+    if (ageV) params.set("age", ageV);
+    const qV = over.q ?? search;
+    if (qV.trim()) params.set("q", qV.trim());
+    const sortV = over.sort ?? sort;
+    if (sortV !== "newest") params.set("sort", sortV);
+    const qs = params.toString();
+    return `#stock${qs ? `?${qs}` : ""}`;
+  }
+
+  function applyHash(raw: string, restoreScroll = false) {
+    const hash = raw.replace(/^#/, "");
+    const [path, query = ""] = hash.split("?");
+    const params = new URLSearchParams(query);
+    const parts = path.split("/").filter(Boolean);
+    const finish = () => {
+      const y = restoreScroll ? scrollByHash.current.get(raw) : undefined;
+      requestAnimationFrame(() => window.scrollTo({ top: y ?? 0 }));
     };
-    if (!(await saveItem(item))) return;
-    setAddOpen(false);
-    toast.success("Item added");
-    openItem(item.id);
+    if (parts.length === 0 || parts[0] === "home" || parts[0] === "dashboard") {
+      setTab("dashboard");
+      setSelectedId(null);
+    } else if (parts[0] === "stock") {
+      const chipParam = params.get("chip") as Chip | null;
+      setChip(chipParam && CHIP_IDS.includes(chipParam) ? chipParam : "all");
+      setCatFilter(params.get("cat") || "All");
+      const platformParam = params.get("platform");
+      setPlatformFilter(
+        platformParam && (PLATFORM_NAMES as string[]).includes(platformParam)
+          ? (platformParam as PlatformName)
+          : "All",
+      );
+      const ageParam = params.get("age");
+      const ageMatch = ageParam?.match(/^(\d+)-(\d*)$/);
+      setAgeFilter(
+        ageMatch
+          ? {
+              min: Number(ageMatch[1]),
+              max: ageMatch[2] ? Number(ageMatch[2]) : Infinity,
+              label: ageMatch[2] ? `${ageMatch[1]}–${ageMatch[2]} days` : `${ageMatch[1]}+ days`,
+            }
+          : null,
+      );
+      setSearch(params.get("q") || "");
+      setSort(params.get("sort") || "newest");
+      setTab("stock");
+      setSelectedId(null);
+    } else if (parts[0] === "item" && parts[1]) {
+      setTab("stock");
+      setSelectedId(decodeURIComponent(parts[1]));
+    } else if (parts[0] === "photos") {
+      const filter = params.get("filter");
+      setLibraryFilter(filter === "unused" || filter === "used" ? filter : "all");
+      setTab("photos");
+      setSelectedId(null);
+    } else if (parts[0] === "shoot") {
+      const stageParam = parts[2] as ShootStageId | undefined;
+      setShootRoute({
+        batchId: parts[1] ? decodeURIComponent(parts[1]) : null,
+        stage:
+          stageParam && SHOOT_STAGES.some((st) => st.id === stageParam) ? stageParam : "upload",
+      });
+      setTab("shoot");
+      setSelectedId(null);
+    } else {
+      // Unknown hash: Home, and fix the URL so Back stays sane.
+      setTab("dashboard");
+      setSelectedId(null);
+      window.history.replaceState(null, "", "#home");
+      currentHash.current = "#home";
+    }
+    finish();
   }
 
-  function jumpToChip(c: Chip) {
-    // Clear search/category so the queue is not hidden behind a stale filter.
-    setSearch("");
-    setCatFilter("All");
-    setChip(c);
-    setTab("stock");
-    setSelectedId(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  function navigate(hash: string, replace = false, restoreScroll = false) {
+    scrollByHash.current.set(currentHash.current || window.location.hash, window.scrollY);
+    if (replace) window.history.replaceState(null, "", hash);
+    else if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    currentHash.current = hash;
+    applyHash(hash, restoreScroll);
   }
 
-  /** Open an item's detail from a dashboard row. */
-  function openItem(id: string) {
-    const item = items.find((i) => i.id === id);
-    setSelectedId(id);
-    setActivePlatform(item ? (listedPlatforms(item)[0] ?? soldPlatforms(item)[0] ?? "eBay") : "eBay");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  // Hash routing: refresh keeps your place, tabs are linkable.
   useEffect(() => {
-    const h = window.location.hash.replace("#", "");
-    if (["dashboard", "shoot", "stock", "photos"].includes(h)) setTab(h as typeof tab);
+    currentHash.current = window.location.hash || "#home";
+    applyHash(window.location.hash);
+    const onHashChange = () => {
+      scrollByHash.current.set(currentHash.current, window.scrollY);
+      currentHash.current = window.location.hash;
+      applyHash(window.location.hash, true);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (loaded && !loadError && selectedId && !items.some((i) => i.id === selectedId)) {
+      navigate("#home", true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, loadError, selectedId, items.length]);
+
+  function jumpToChip(c: Chip) {
+    navigate(stockHash({ chip: c, cat: "All", platform: "All", age: "", q: "" }));
+  }
+
+  /** Open an item's detail from anywhere. */
+  function openItem(id: string) {
+    const item = items.find((i) => i.id === id);
+    setActivePlatform(item ? (listedPlatforms(item)[0] ?? soldPlatforms(item)[0] ?? "eBay") : "eBay");
+    setFixLinkOpen(false);
+    navigate(`#item/${encodeURIComponent(id)}`);
+  }
+
   function handleTabChange(v: string | null) {
     if (!v) return;
-    window.scrollTo({ top: 0 });
-    window.history.replaceState(null, "", `#${v}`);
-    if (v === "stock") {
-      setTab("stock");
-      setSelectedId(null);
-    } else if (v === "photos") {
-      setTab("photos");
-      setSelectedId(null);
-    } else if (v === "shoot") {
-      setTab("shoot");
-      setSelectedId(null);
-    } else if (v === "dashboard") {
-      setTab("dashboard");
-      setSelectedId(null);
-    }
+    if (v === "dashboard") navigate("#home");
+    else if (v === "stock") navigate(stockHash());
+    else if (v === "photos") navigate(libraryFilter === "all" ? "#photos" : `#photos?filter=${libraryFilter}`);
+    else if (v === "shoot")
+      navigate(shootRoute.batchId ? `#shoot/${encodeURIComponent(shootRoute.batchId)}/${shootRoute.stage}` : "#shoot");
+  }
+
+  /** One tap from header/Home/Stock: create batch, land on Upload (#10). */
+  function startNewShoot() {
+    setPendingNewShoot(true);
+    navigate("#shoot");
+  }
+
+  function openShootBatch(batchId: string, stage: ShootStageId) {
+    navigate(`#shoot/${encodeURIComponent(batchId)}/${stage}`);
   }
 
   const reviewCount = homeShootItems.filter(
     (i) => !i.approved && (i.workStatus === "waiting-review" || i.workStatus === "needs-call"),
   ).length;
   const publishCount = homeShootItems.filter((i) => i.approved && i.workStatus !== "done").length;
-  const activeBatches = homeBatches.filter((b) => b.status !== "done").length;
   const openFindRequestsCount = findRequests.filter((r) => r.status === "open" || r.status === "awaiting-payment").length;
   // Listing hygiene from sale events: stale bundle listings + takedowns.
   const staleListings = items.flatMap((item) =>
@@ -1337,7 +1450,7 @@ export default function Home() {
     })),
     ...staleListings.map(({ item, platform, since }) => ({
       id: `stale-listing-${item.id}-${platform}`,
-      label: `${platform} listing may be stale`,
+      label: `Part sold — update the ${platform} listing`,
       hint: `Part sold ${fmtDate(since)} — ${item.title}`,
       count: undefined as number | undefined,
       icon: TriangleAlert,
@@ -1361,7 +1474,13 @@ export default function Home() {
       count: reviewCount,
       icon: Flag,
       alert: true,
-      onClick: () => handleTabChange("shoot"),
+      onClick: () => {
+        const first = homeShootItems.find(
+          (i) => !i.approved && (i.workStatus === "waiting-review" || i.workStatus === "needs-call"),
+        );
+        if (first) openShootBatch(first.batchId, "review");
+        else handleTabChange("shoot");
+      },
     },
     publishCount > 0 && {
       id: "publish",
@@ -1371,16 +1490,11 @@ export default function Home() {
       icon: Tag,
       alert: true,
       pop: true,
-      onClick: () => handleTabChange("shoot"),
-    },
-    dashboard.ebayDrafts > 0 && {
-      id: "drafts",
-      label: "eBay drafts waiting to publish",
-      hint: "Draft created — nothing live until you publish",
-      count: dashboard.ebayDrafts,
-      icon: Tag,
-      alert: false,
-      onClick: () => jumpToChip("to-list"),
+      onClick: () => {
+        const first = homeShootItems.find((i) => i.approved && i.workStatus !== "done");
+        if (first) openShootBatch(first.batchId, "publish");
+        else handleTabChange("shoot");
+      },
     },
     dashboard.toList > 0 && {
       id: "to-list",
@@ -1411,12 +1525,12 @@ export default function Home() {
     },
     dashboard.unpriced > 0 && {
       id: "unpriced",
-      label: "No asking price",
+      label: "Needs price",
       hint: "Can't list until priced",
       count: dashboard.unpriced,
       icon: TriangleAlert,
       alert: false,
-      onClick: () => jumpToChip("all"),
+      onClick: () => jumpToChip("needs-price"),
     },
   ].filter(Boolean) as {
     id: string;
@@ -1429,20 +1543,32 @@ export default function Home() {
     onClick: () => void;
   }[];
   const openFindRequests = findRequests.filter((r) => r.status === "open" || r.status === "awaiting-payment");
+  const archivedFindRequests = findRequests.filter((r) => r.status === "closed" || r.status === "paid");
+  const urgentCount = takedowns.length + staleListings.length;
   async function setFindRequestStatus(id: string, status: string) {
+    const previous = findRequests.find((r) => r.id === id)?.status;
+    setFindBusy(id);
     setFindRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
     const supabase = getSupabase();
-    if (supabase) await supabase.from("find_requests").update({ status }).eq("id", id);
+    if (supabase) {
+      const { error: err } = await supabase.from("find_requests").update({ status }).eq("id", id);
+      if (err) {
+        // Roll back visibly — never lie about saved state (#22).
+        if (previous) setFindRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: previous } : r)));
+        toast.error(`Could not update the Find Request: ${err.message}`);
+      }
+    }
+    setFindBusy(null);
   }
   const pipeline = [
     {
-      label: "Shooting",
-      count: activeBatches,
-      hint: activeBatches === 1 ? "active batch" : "active batches",
-      onClick: () => handleTabChange("shoot"),
+      label: "Needs photo",
+      count: dashboard.needsPhoto,
+      hint: "in stock, unshot",
+      onClick: () => jumpToChip("needs-photo"),
     },
     {
-      label: "To list",
+      label: "Ready to list",
       count: dashboard.toList,
       hint: "ready to post",
       onClick: () => jumpToChip("to-list"),
@@ -1490,13 +1616,16 @@ export default function Home() {
         onQueue={(chip: QueueChip) => jumpToChip(chip)}
         photoCount={unusedLibraryCount}
         needsPhoto={dashboard.needsPhoto}
+        needsPrice={dashboard.unpriced}
+        urgentCount={loaded && !loadError ? urgentCount : 0}
+        loaded={loaded && !loadError}
         toList={dashboard.toList}
         staleCount={dashboard.staleCount}
         totalSold={dashboard.totalSold}
         goalPct={progressPct}
       />
       <SidebarInset>
-        <SiteHeader title={viewTitle} onAdd={openAdd} onShoot={() => handleTabChange("shoot")} />
+        <SiteHeader title={viewTitle} onAdd={() => openAdd()} onShoot={startNewShoot} />
         <main className="flex min-w-0 flex-1 flex-col overflow-x-clip px-5 lg:px-8">
 
 
@@ -1519,6 +1648,35 @@ export default function Home() {
           <AlertDescription className="break-words">{error}</AlertDescription>
         </Alert>
       )}
+      {!loaded && (
+        <section className="mt-6 grid gap-6" aria-label="Loading">
+          <Card className="gap-3">
+            <CardHeader className="pb-0">
+              <CardTitle>Needs you</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2 pt-0">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </CardContent>
+          </Card>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-24 w-full rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </section>
+      )}
+      {loaded && loadError && (
+        <Card className="mt-6 border-dashed">
+          <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+            <TriangleAlert className="size-8 text-brand" />
+            <h2 className="text-lg font-semibold">Couldn&apos;t load your stock</h2>
+            <p className="max-w-md text-sm break-words text-muted-foreground">{loadError}</p>
+            <Button onClick={() => void loadAll()}>Retry</Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Record sale — pick the bundle a buyer picked pieces out of. */}
       <Dialog open={salePickerOpen} onOpenChange={setSalePickerOpen}>
@@ -1532,8 +1690,8 @@ export default function Home() {
               autoFocus
               value={pickerSearch}
               onChange={(e) => setPickerSearch(e.target.value)}
-              placeholder="Search bundles…"
-              aria-label="Search bundles"
+              placeholder="Search stock…"
+              aria-label="Search stock"
               className="pl-9"
             />
           </div>
@@ -1555,7 +1713,10 @@ export default function Home() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => openPartialSale(item)}
+                      onClick={() => {
+                        setSalePickerOpen(false);
+                        setCardMenuFor(item);
+                      }}
                       className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white ring-1 ring-foreground/10">
@@ -1584,11 +1745,11 @@ export default function Home() {
                           ))}
                         </span>
                       </span>
-                      <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(item.askingPrice)}</span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums">{item.askingPrice > 0 ? aud(item.askingPrice) : "No price"}</span>
                     </button>
                   ))}
                   {rows.length === 0 && (
-                    <p className="px-2 py-3 text-sm text-muted-foreground">No bundles match.</p>
+                    <p className="px-2 py-3 text-sm text-muted-foreground">Nothing matches.</p>
                   )}
                 </>
               );
@@ -1599,7 +1760,7 @@ export default function Home() {
               className="mt-1 flex min-w-0 items-center gap-3 rounded-lg border border-dashed px-3 py-3 text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Plus className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 text-sm font-medium break-words">Something else — not from a bundle</span>
+              <span className="min-w-0 text-sm font-medium break-words">Something else — not in Stock</span>
             </button>
           </div>
         </DialogContent>
@@ -1618,7 +1779,13 @@ export default function Home() {
               {partialFor.title}
             </p>
           )}
-          <div className="grid min-w-0 gap-4">
+          <form
+            className="grid min-w-0 gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void recordPartialSale();
+            }}
+          >
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="partial-what">What went</Label>
               <Input
@@ -1636,18 +1803,27 @@ export default function Home() {
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
               <PlatformChips value={partialPlatform} onChange={setPartialPlatform} />
-              <span className="text-sm text-muted-foreground">· Sold · Today</span>
             </div>
-          </div>
-          <DialogFooter className="mx-0 mb-0">
-            <Button
-              className="w-full whitespace-normal sm:w-auto"
-              disabled={!partialWhat.trim() || partialAmount <= 0}
-              onClick={() => void recordPartialSale()}
-            >
-              Record {partialAmount > 0 ? `${aud(partialAmount)} ` : ""}sale
-            </Button>
-          </DialogFooter>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="partial-date">Sold date</Label>
+              <Input
+                id="partial-date"
+                type="date"
+                value={partialDate}
+                onChange={(e) => setPartialDate(e.target.value)}
+                className="min-w-0"
+              />
+            </div>
+            <DialogFooter className="mx-0 mb-0">
+              <Button
+                type="submit"
+                className="w-full whitespace-normal sm:w-auto"
+                disabled={!partialWhat.trim() || partialAmount <= 0 || busy === "partial-sale"}
+              >
+                {busy === "partial-sale" ? "Recording…" : `Record ${partialAmount > 0 ? `${aud(partialAmount)} ` : ""}sale`}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -1662,34 +1838,47 @@ export default function Home() {
               <p className="min-w-0 truncate text-sm text-muted-foreground" title={soldFor.title}>
                 {soldFor.title}
               </p>
-              <div className="grid min-w-0 gap-4">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
-                  <PlatformChips
-                    value={soldPlatform}
-                    onChange={setSoldPlatform}
-                    order={[
-                      ...listedPlatforms(soldFor),
-                      ...PLATFORM_NAMES.filter((p) => !listedPlatforms(soldFor).includes(p)),
-                    ]}
-                  />
-                  <span className="text-sm text-muted-foreground">· Sold · Today</span>
-                </div>
+              <form
+                className="grid min-w-0 gap-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void confirmSold();
+                }}
+              >
+                <PlatformChips
+                  value={soldPlatform}
+                  onChange={setSoldPlatform}
+                  order={[
+                    ...listedPlatforms(soldFor),
+                    ...PLATFORM_NAMES.filter((p) => !listedPlatforms(soldFor).includes(p)),
+                  ]}
+                />
                 <div className="grid min-w-0 gap-1.5">
                   <Label htmlFor="sold-price">Sold price</Label>
                   <MoneyInput id="sold-price" value={soldPriceInput} onChange={setSoldPriceInput} />
                 </div>
-              </div>
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="sold-date">Sold date</Label>
+                  <Input
+                    id="sold-date"
+                    type="date"
+                    value={soldDateInput}
+                    onChange={(e) => setSoldDateInput(e.target.value)}
+                    className="min-w-0"
+                  />
+                </div>
+                <DialogFooter className="mx-0 mb-0">
+                  <Button
+                    type="submit"
+                    className="w-full whitespace-normal sm:w-auto"
+                    disabled={soldPriceInput <= 0 || busy === "mark-sold"}
+                  >
+                    {busy === "mark-sold" ? "Saving…" : "Confirm sale"}
+                  </Button>
+                </DialogFooter>
+              </form>
             </>
           )}
-          <DialogFooter className="mx-0 mb-0">
-            <Button
-              className="w-full whitespace-normal sm:w-auto"
-              disabled={soldPriceInput <= 0}
-              onClick={() => void confirmSold()}
-            >
-              Confirm sale
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -1699,7 +1888,13 @@ export default function Home() {
           <DialogHeader>
             <DialogTitle>Add item</DialogTitle>
           </DialogHeader>
-          <div className="grid min-w-0 gap-4">
+          <form
+            className="grid min-w-0 gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void createAddItem();
+            }}
+          >
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="add-title">Title</Label>
               <Input
@@ -1738,16 +1933,16 @@ export default function Home() {
                 </div>
               )}
             </div>
-          </div>
-          <DialogFooter className="mx-0 mb-0">
-            <Button
-              className="w-full whitespace-normal sm:w-auto"
-              disabled={!addTitle.trim()}
-              onClick={() => void createAddItem()}
-            >
-              Add item
-            </Button>
-          </DialogFooter>
+            <DialogFooter className="mx-0 mb-0">
+              <Button
+                type="submit"
+                className="w-full whitespace-normal sm:w-auto"
+                disabled={!addTitle.trim() || busy === "add-item"}
+              >
+                {busy === "add-item" ? "Adding…" : "Add item"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -1759,6 +1954,20 @@ export default function Home() {
           </DialogHeader>
           {cardMenuFor && (
             <div className="grid min-w-0 gap-2">
+              {isSold(cardMenuFor) && (
+                <Button
+                  variant="outline"
+                  className="w-full justify-start whitespace-normal"
+                  disabled={busy === "undo-sale"}
+                  onClick={() => {
+                    const item = cardMenuFor;
+                    setCardMenuFor(null);
+                    void undoSale(item);
+                  }}
+                >
+                  Undo sale
+                </Button>
+              )}
               {deriveItemStatus(cardMenuFor) !== "Sold" && (
                 <>
                   <Button
@@ -1816,29 +2025,32 @@ export default function Home() {
               <p className="min-w-0 truncate text-sm text-muted-foreground" title={priceEditFor.title}>
                 {priceEditFor.title}
               </p>
-              <div className="grid min-w-0 gap-1.5">
-                <Label htmlFor="price-edit">Asking price</Label>
-                <MoneyInput id="price-edit" autoFocus value={priceEditValue} onChange={setPriceEditValue} />
-              </div>
+              <form
+                className="grid min-w-0 gap-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (priceEditFor) saveField(priceEditFor, { askingPrice: priceEditValue });
+                  setPriceEditFor(null);
+                }}
+              >
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="price-edit">Asking price</Label>
+                  <MoneyInput id="price-edit" autoFocus value={priceEditValue} onChange={setPriceEditValue} />
+                </div>
+                <DialogFooter className="mx-0 mb-0">
+                  <Button type="submit" className="w-full whitespace-normal sm:w-auto">
+                    Save price
+                  </Button>
+                </DialogFooter>
+              </form>
             </>
           )}
-          <DialogFooter className="mx-0 mb-0">
-            <Button
-              className="w-full whitespace-normal sm:w-auto"
-              onClick={() => {
-                if (priceEditFor) saveField(priceEditFor, { askingPrice: priceEditValue });
-                setPriceEditFor(null);
-              }}
-            >
-              Save price
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {selected ? (
+      {!loaded || loadError ? null : selected ? (
         <section className="mt-6">
-          <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)} className="-ml-2">
+          <Button variant="ghost" size="sm" onClick={() => navigate(stockHash(), false, true)} className="-ml-2">
             <ArrowLeft /> Back to stock
           </Button>
 
@@ -1853,16 +2065,40 @@ export default function Home() {
                 />
               </h2>
               <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
-                {[selected.eraBrand, selected.condition].filter(Boolean).length > 0 && (
-                  <span className="min-w-0 break-words">
-                    {[selected.eraBrand, selected.condition].filter(Boolean).join(" · ")} ·
-                  </span>
-                )}
+                <InlineText
+                  value={selected.eraBrand}
+                  placeholder="Era / brand"
+                  ariaLabel="era / brand"
+                  onSave={(eraBrand) => saveField(selected, { eraBrand })}
+                />
+                <span aria-hidden>·</span>
+                <Select
+                  value={normaliseCondition(selected.condition)}
+                  onValueChange={(v) => v && saveField(selected, { condition: v })}
+                >
+                  <SelectTrigger aria-label="Condition" className="min-h-11 w-auto min-w-0 border-none px-1.5 text-sm shadow-none">
+                    <SelectValue placeholder="Condition" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CONDITIONS.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
+                      </SelectItem>
+                    ))}
+                    {normaliseCondition(selected.condition) &&
+                      !(CONDITIONS as readonly string[]).includes(normaliseCondition(selected.condition)) && (
+                        <SelectItem value={normaliseCondition(selected.condition)}>
+                          {normaliseCondition(selected.condition)}
+                        </SelectItem>
+                      )}
+                  </SelectContent>
+                </Select>
+                <span aria-hidden>·</span>
                 <Select
                   value={selected.category}
                   onValueChange={(v) => v && saveField(selected, { category: v as Category })}
                 >
-                  <SelectTrigger aria-label="Category" className="h-8 w-auto min-w-0 border-none px-1.5 text-sm shadow-none">
+                  <SelectTrigger aria-label="Category" className="min-h-11 w-auto min-w-0 border-none px-1.5 text-sm shadow-none">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1899,11 +2135,23 @@ export default function Home() {
                   Stale — listed {daysListed(selected)} days
                 </Badge>
               )}
+              {takedowns.filter((t) => t.item.id === selected.id).map(({ platform }) => (
+                <Badge key={`td-${platform}`} className="bg-brand text-brand-foreground">
+                  Take down {platform}
+                </Badge>
+              ))}
+              {staleListings.filter((t) => t.item.id === selected.id).map(({ platform }) => (
+                <Badge key={`ps-${platform}`} className="bg-brand text-brand-foreground">
+                  Part sold — update {platform} listing
+                </Badge>
+              ))}
             </div>
           </div>
           <div className="mt-4 flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
             {deriveItemStatus(selected) === "Sold" ? (
-              <span className="text-3xl font-semibold tabular-nums">{aud(selected.soldPrice)}</span>
+              <span className="text-3xl font-semibold tabular-nums">
+                {selected.soldPrice > 0 ? aud(selected.soldPrice) : "No price"}
+              </span>
             ) : (
               <InlineMoney
                 value={selected.askingPrice}
@@ -1914,8 +2162,10 @@ export default function Home() {
             )}
             <span className="min-w-0 text-sm break-words text-muted-foreground tabular-nums">
               {deriveItemStatus(selected) === "Sold"
-                ? `sold${selected.soldDate ? ` ${fmtDate(selected.soldDate)}` : ""} · paid ${selected.costUnknown ? "—" : aud(selected.cost)} · profit ${itemProfit(selected) === null ? "—" : aud(itemProfit(selected) as number)}`
-                : `asking · paid ${selected.costUnknown ? "—" : aud(selected.cost)}${selected.costUnknown ? "" : ` · ${aud(selected.askingPrice - selected.cost)} potential profit`}`}
+                ? `sold${selected.soldDate ? ` ${fmtDate(selected.soldDate)}` : ""}`
+                : selected.askingPrice > 0
+                  ? `asking · paid ${selected.costUnknown ? "—" : aud(selected.cost)}${selected.costUnknown ? "" : ` · ${aud(selected.askingPrice - selected.cost)} potential profit`}`
+                  : "no asking price yet"}
             </span>
           </div>
 
@@ -1938,7 +2188,7 @@ export default function Home() {
                         href={selected.platforms[platform].url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
+                        className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
                       >
                         Open listing <ExternalLink className="size-3.5" />
                       </a>
@@ -1967,14 +2217,14 @@ export default function Home() {
                     className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-brand/50 bg-brand/5 px-4 py-3"
                   >
                     <p className="min-w-0 flex-1 text-sm font-medium break-words">
-                      {platform} listing may be stale — part sold {fmtDate(since)}.
+                      Part sold {fmtDate(since)} — update the {platform} listing.
                     </p>
                     {selected.platforms[platform].url && (
                       <a
                         href={selected.platforms[platform].url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
+                        className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
                       >
                         Open listing <ExternalLink className="size-3.5" />
                       </a>
@@ -2056,20 +2306,36 @@ export default function Home() {
                           aria-label={`Remove photo ${i + 1}`}
                           title="Remove photo"
                           onClick={() => removeItemPhoto(selected, i)}
-                          className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-70 transition-opacity group-hover/thumb:opacity-100 hover:bg-black/75 focus-visible:opacity-100"
+                          className="absolute -top-2 -right-2 flex size-11 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75"
                         >
-                          <X className="size-3.5" />
+                          <X className="size-4" />
                         </button>
+                        {i > 0 && (
+                          <button
+                            type="button"
+                            aria-label={`Make photo ${i + 1} the hero`}
+                            onClick={() => {
+                              const photos = [...selected.photos];
+                              const [moved] = photos.splice(i, 1);
+                              photos.unshift(moved);
+                              saveField(selected, { photos });
+                              setHeroIndex(0);
+                            }}
+                            className="absolute -bottom-2 left-1/2 flex min-h-11 -translate-x-1/2 items-center rounded-full bg-black/65 px-2.5 text-[11px] font-medium whitespace-nowrap text-white"
+                          >
+                            Make hero
+                          </button>
+                        )}
                       </span>
                     ))}
                     <span className="ml-1 text-xs text-muted-foreground tabular-nums">
-                      {selected.photos.length} photo{selected.photos.length === 1 ? "" : "s"} · hero first
+                      {selected.photos.length} photo{selected.photos.length === 1 ? "" : "s"} · first is the hero
                     </span>
                     <a
                       href={selected.photos[Math.min(heroIndex, selected.photos.length - 1)]}
                       target="_blank"
                       rel="noreferrer"
-                      className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+                      className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand hover:underline"
                     >
                       Open full size <ExternalLink className="size-3.5" />
                     </a>
@@ -2124,14 +2390,6 @@ export default function Home() {
                     />
                   </div>
                   <div className="grid min-w-0 gap-1">
-                    <span className="text-xs text-muted-foreground">Era / brand</span>
-                    <InlineText value={selected.eraBrand} placeholder="—" ariaLabel="era / brand" onSave={(eraBrand) => saveField(selected, { eraBrand })} />
-                  </div>
-                  <div className="grid min-w-0 gap-1">
-                    <span className="text-xs text-muted-foreground">Condition</span>
-                    <InlineText value={selected.condition} placeholder="—" ariaLabel="condition" onSave={(condition) => saveField(selected, { condition })} />
-                  </div>
-                  <div className="grid min-w-0 gap-1">
                     <span className="text-xs text-muted-foreground">Completeness</span>
                     <InlineText value={selected.completeness} placeholder="—" ariaLabel="completeness" onSave={(completeness) => saveField(selected, { completeness })} />
                   </div>
@@ -2163,22 +2421,30 @@ export default function Home() {
                       </div>
                     </>
                   )}
+                  <div className="border-t pt-3 sm:col-span-2">
+                    <Button
+                      variant="ghost"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => handleDelete(selected.id, selected.title)}
+                    >
+                      <Trash2 /> Delete item
+                    </Button>
+                  </div>
                 </div>
               </details>
             </div>
 
             {/* Sell panel — copy-paste checklist per platform. */}
             {deriveItemStatus(selected) === "Sold" ? (
-              <Card className="gap-3 bg-muted/50">
+              <Card className="min-w-0 gap-3 bg-muted/50">
                 <CardHeader className="pb-0">
                   <CardTitle>Sold</CardTitle>
                 </CardHeader>
-                <CardContent className="grid gap-1.5 pt-0 text-sm">
-                  <p>
-                    <strong>{aud(selected.soldPrice)}</strong>
-                    {selected.soldDate ? ` · ${fmtDate(selected.soldDate)}` : ""}
+                <CardContent className="grid min-w-0 gap-2 pt-0 text-sm">
+                  <p className="min-w-0 break-words">
+                    {selected.soldDate ? fmtDate(selected.soldDate) : "Date not recorded"}
                     {(() => {
-                      const soldOn = PLATFORM_NAMES.filter((p) => selected.platforms[p].status === "Sold");
+                      const soldOn = PLATFORM_NAMES.filter((pl) => selected.platforms[pl].status === "Sold");
                       return soldOn.length > 0 ? ` · via ${soldOn.join(", ")}` : "";
                     })()}
                   </p>
@@ -2186,7 +2452,7 @@ export default function Home() {
                     Paid {selected.costUnknown ? "—" : aud(selected.cost)} · Profit{" "}
                     {itemProfit(selected) === null ? "—" : aud(itemProfit(selected) as number)}
                   </p>
-                  {soldPlatforms(selected).some((p) => p === "eBay" || p === "Depop") && (
+                  {soldPlatforms(selected).some((pl) => pl === "eBay" || pl === "Depop") && (
                     <div className="grid min-w-0 grid-cols-2 gap-3 pt-1 [&>*]:min-w-0">
                       <div className="grid min-w-0 gap-1">
                         <span className="text-xs text-muted-foreground">Postage</span>
@@ -2198,6 +2464,14 @@ export default function Home() {
                       </div>
                     </div>
                   )}
+                  <Button
+                    variant="outline"
+                    className="mt-1 w-fit whitespace-normal"
+                    disabled={busy === "undo-sale"}
+                    onClick={() => void undoSale(selected)}
+                  >
+                    {busy === "undo-sale" ? "Undoing…" : "Undo sale"}
+                  </Button>
                 </CardContent>
               </Card>
             ) : (
@@ -2206,101 +2480,126 @@ export default function Home() {
                   <CardTitle>Sell it</CardTitle>
                 </CardHeader>
                 <CardContent className="grid min-w-0 gap-4 pt-0">
-                  <Tabs value={activePlatform} onValueChange={(v) => setActivePlatform(v as PlatformName)}>
-                    <TabsList variant="line" className="w-full">
-                      {PLATFORM_NAMES.map((p) => (
-                        <TabsTrigger key={p} value={p} className="min-w-0 flex-1">
-                          {p === "Marketplace" ? "Marketplace" : p}
-                          <span
-                            className={cn(
-                              "size-2 rounded-full",
-                              selected.platforms[p].status === "Listed"
-                                ? "bg-emerald-500"
-                                : selected.platforms[p].status === "Sold"
-                                  ? "bg-brand"
-                                  : "bg-muted-foreground/30",
-                            )}
-                            title={selected.platforms[p].status}
-                          />
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </Tabs>
-
+                  <PlatformChips
+                    value={activePlatform}
+                    onChange={(pl) => {
+                      setActivePlatform(pl);
+                      setFixLinkOpen(false);
+                    }}
+                    status={Object.fromEntries(
+                      PLATFORM_NAMES.map((pl) => [pl, selected.platforms[pl].status]),
+                    )}
+                  />
                   {(() => {
-                    const p = activePlatform;
-                    const info = selected.platforms[p];
-                    const text = platformDescription(p, selected);
-                    const photoLimit = p === "eBay" ? 24 : p === "Marketplace" ? 10 : 4;
+                    const pl = activePlatform;
+                    const info = selected.platforms[pl];
+                    // Reviewed Shoot copy wins; otherwise generated (#6).
+                    const text = sanitizeStoredCopy(selected.copy?.[pl] || "", selected.priceNotes) || platformDescription(pl, selected);
+                    const photoLimit = pl === "eBay" ? 24 : pl === "Marketplace" ? 10 : 4;
+                    const firstN = selected.photos.slice(0, photoLimit);
                     return (
                       <div className="grid min-w-0 gap-4">
-                        {/* Copy rows — the listing job, top to bottom. */}
                         <div className="grid min-w-0 gap-2">
                           <div className="flex min-w-0 items-center gap-2">
                             <p className="min-w-0 flex-1 truncate text-sm" title={selected.title}>
                               {selected.title}
                             </p>
-                            <Button variant="outline" size="sm" onClick={() => copyText(selected.title)}>
-                              <Copy /> Title
-                            </Button>
+                            <CopyButton label="Title" text={selected.title} className="shrink-0 whitespace-normal" />
                           </div>
-                          <div className="flex items-center gap-2">
-                            <p className="min-w-0 flex-1 text-sm tabular-nums">{aud(selected.askingPrice)}</p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => copyText(String(selected.askingPrice))}
-                            >
-                              <Copy /> Price
-                            </Button>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="min-w-0 flex-1 text-sm tabular-nums">
+                              {selected.askingPrice > 0 ? aud(selected.askingPrice) : "No price"}
+                            </p>
+                            <CopyButton
+                              label="Price"
+                              text={String(selected.askingPrice)}
+                              disabled={selected.askingPrice <= 0}
+                              className="shrink-0 whitespace-normal"
+                            />
                           </div>
-                          <pre className="max-h-44 max-w-full min-w-0 overflow-auto rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
+                          <pre className="max-w-full min-w-0 rounded-lg border bg-muted p-3 font-sans text-[13px] whitespace-pre-wrap break-words">
                             {text}
                           </pre>
-                          <Button onClick={() => copyText(text)}>
-                            <Copy /> Copy {p === "Marketplace" ? "Marketplace" : p} description
-                          </Button>
-                          <p className="text-xs text-muted-foreground">
-                            Photos: {Math.min(selected.photos.length, photoLimit)} of {selected.photos.length}{" "}
-                            used · {p} takes {p === "Depop" ? "4 in the app (8 on web), hero first" : `up to ${photoLimit}`}
+                          <CopyButton
+                            label={`Copy ${pl} description`}
+                            text={text}
+                            variant="default"
+                            className="w-full whitespace-normal"
+                          />
+                          <p className="text-xs break-words text-muted-foreground tabular-nums">
+                            Photos: {firstN.length} of {selected.photos.length} used · {pl} takes{" "}
+                            {pl === "Depop" ? "4 in the app (8 on web), hero first" : `up to ${photoLimit}`}
                           </p>
+                          {firstN.length > 0 && (
+                            <>
+                              <div className="flex flex-wrap gap-1.5" aria-label={`First ${firstN.length} photos for ${pl}`}>
+                                {firstN.map((url, i) => (
+                                  <a
+                                    key={i}
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    aria-label={`Open photo ${i + 1} full size`}
+                                    className="flex size-11 items-center justify-center overflow-hidden rounded-md bg-white ring-1 ring-foreground/10"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img src={url} alt="" loading="lazy" className="h-full w-full object-contain p-0.5" />
+                                  </a>
+                                ))}
+                              </div>
+                              <CopyButton
+                                label={`Copy first ${firstN.length} photo links`}
+                                text={firstN.join("\n")}
+                                className="w-fit whitespace-normal"
+                              />
+                            </>
+                          )}
                         </div>
 
-                        {/* Listing state — one event, no status form. */}
                         <div className="grid min-w-0 gap-3 border-t pt-4">
                           {info.status === "Listed" ? (
                             <>
                               <p className="min-w-0 text-sm break-words">
-                                Listed{info.listedDate ? ` ${fmtDate(info.listedDate)}` : ""} on {p}
+                                Listed{info.listedDate ? ` ${fmtDate(info.listedDate)}` : ""} on {pl}
                               </p>
-                              {info.url && (p === "eBay" || p === "Depop") && (
+                              {info.url && (pl === "eBay" || pl === "Depop") && (
                                 <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium break-words text-emerald-600 dark:text-emerald-400">
                                   <Check className="size-3.5 shrink-0" /> Shows in the public shop
                                 </p>
                               )}
-                              {!info.url && (p === "eBay" || p === "Depop") && (
-                                <div className="grid min-w-0 gap-2">
-                                  <p className="text-xs break-words text-muted-foreground">
-                                    Paste the listing link and it appears in the public shop.
-                                  </p>
+                              {(!info.url || fixLinkOpen) && (
+                                <form
+                                  className="grid min-w-0 gap-2"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    // Fixing a link never resets listedDate (#13).
+                                    void updatePlatform(selected, pl, { url: urlDraft.trim() }).then((ok) => {
+                                      if (ok) setFixLinkOpen(false);
+                                    });
+                                  }}
+                                >
+                                  {!info.url && (pl === "eBay" || pl === "Depop") && (
+                                    <p className="text-xs break-words text-muted-foreground">
+                                      Paste the listing link and it appears in the public shop.
+                                    </p>
+                                  )}
                                   <div className="flex min-w-0 gap-2">
                                     <Input
                                       value={urlDraft}
                                       onChange={(e) => setUrlDraft(e.target.value)}
                                       placeholder="Paste the live listing link"
-                                      aria-label={`${p} listing URL`}
+                                      aria-label={`${pl} listing URL`}
                                       className="min-w-0 flex-1"
                                     />
                                     <Button
-                                      size="sm"
+                                      type="submit"
                                       className="shrink-0 whitespace-normal"
                                       disabled={!isListingUrl(urlDraft)}
-                                      onClick={() => void updatePlatform(selected, p, { url: urlDraft.trim() })}
                                     >
                                       Save link
                                     </Button>
                                   </div>
-                                </div>
+                                </form>
                               )}
                               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
                                 {info.url && (
@@ -2308,23 +2607,41 @@ export default function Home() {
                                     href={info.url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+                                    className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand hover:underline"
                                   >
                                     Open listing <ExternalLink className="size-3.5" />
                                   </a>
                                 )}
+                                {info.url && !fixLinkOpen && (
+                                  <Button
+                                    variant="ghost"
+                                    className="whitespace-normal text-muted-foreground"
+                                    onClick={() => {
+                                      setUrlDraft(info.url);
+                                      setFixLinkOpen(true);
+                                    }}
+                                  >
+                                    Fix link
+                                  </Button>
+                                )}
                                 <Button
                                   variant="ghost"
-                                  size="sm"
                                   className="whitespace-normal text-muted-foreground"
-                                  onClick={() =>
-                                    void updatePlatform(selected, p, {
+                                  onClick={() => {
+                                    const snapshot = selected;
+                                    void updatePlatform(selected, pl, {
                                       status: "Draft",
                                       listedDate: "",
                                       needsTakedown: undefined,
                                       staleSince: undefined,
-                                    })
-                                  }
+                                    }).then((ok) => {
+                                      if (ok)
+                                        toast.success(`${pl} listing ended`, {
+                                          duration: 10000,
+                                          action: { label: "Undo", onClick: () => void saveItem(snapshot) },
+                                        });
+                                    });
+                                  }}
                                 >
                                   End listing
                                 </Button>
@@ -2332,16 +2649,29 @@ export default function Home() {
                             </>
                           ) : info.status === "Sold" ? (
                             <p className="min-w-0 text-sm break-words">
-                              Sold{selected.soldDate ? ` ${fmtDate(selected.soldDate)}` : ""} on {p}
+                              Sold{selected.soldDate ? ` ${fmtDate(selected.soldDate)}` : ""} on {pl}
                             </p>
                           ) : (
-                            <>
+                            <form
+                              className="grid min-w-0 gap-3"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!claimBusy("mark-listed")) return;
+                                void updatePlatform(selected, pl, {
+                                  status: "Listed",
+                                  listedDate: todayLocal(),
+                                  url: urlDraft.trim(),
+                                  needsTakedown: undefined,
+                                  staleSince: undefined,
+                                }).finally(releaseBusy);
+                              }}
+                            >
                               <p className="min-w-0 text-sm break-words text-muted-foreground">
-                                Not listed on {p}
+                                Not listed on {pl}
                               </p>
                               <div className="grid min-w-0 gap-1.5">
                                 <Label htmlFor="listing-url">
-                                  Listing URL{p === "Marketplace" ? " (optional)" : ""}
+                                  Listing URL{pl === "Marketplace" ? " (optional)" : ""}
                                 </Label>
                                 <Input
                                   id="listing-url"
@@ -2350,28 +2680,20 @@ export default function Home() {
                                   placeholder="Paste the live listing link"
                                   className="min-w-0"
                                 />
-                                {listedNeedsUrl(p, info.status, urlDraft) && (
+                                {listedNeedsUrl(pl, info.status, urlDraft) && (
                                   <p className="text-xs break-words text-muted-foreground">
                                     Paste the listing link to mark it Listed — it&apos;s what puts the item in the public shop.
                                   </p>
                                 )}
                               </div>
                               <Button
+                                type="submit"
                                 className="w-full whitespace-normal"
-                                disabled={listedNeedsUrl(p, info.status, urlDraft)}
-                                onClick={() =>
-                                  void updatePlatform(selected, p, {
-                                    status: "Listed",
-                                    listedDate: todayLocal(),
-                                    url: urlDraft.trim(),
-                                    needsTakedown: undefined,
-                                    staleSince: undefined,
-                                  })
-                                }
+                                disabled={listedNeedsUrl(pl, info.status, urlDraft) || busy === "mark-listed"}
                               >
-                                Mark listed on {p}
+                                {busy === "mark-listed" ? "Saving…" : `Mark listed on ${pl}`}
                               </Button>
-                            </>
+                            </form>
                           )}
                         </div>
                       </div>
@@ -2382,7 +2704,7 @@ export default function Home() {
             )}
           </div>
 
-          <div className="sticky bottom-16 mt-8 flex flex-wrap items-center gap-2 border-t bg-background/95 py-3 backdrop-blur lg:bottom-0">
+          <div className="sticky bottom-20 z-10 mt-8 flex flex-wrap items-center gap-2 border-t bg-background/95 py-3 backdrop-blur lg:bottom-0">
             {deriveItemStatus(selected) !== "Sold" && (
               <>
                 <Button className="whitespace-normal" onClick={() => openSoldSheet(selected)}>
@@ -2395,14 +2717,18 @@ export default function Home() {
                 </Button>
               </>
             )}
-            <Button
-              variant="ghost"
-              className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => handleDelete(selected.id, selected.title)}
-            >
-              <Trash2 /> Delete
-            </Button>
+            {isSold(selected) && (
+              <Button
+                variant="outline"
+                className="whitespace-normal"
+                disabled={busy === "undo-sale"}
+                onClick={() => void undoSale(selected)}
+              >
+                Undo sale
+              </Button>
+            )}
           </div>
+          <div aria-hidden className="h-6" />
         </section>
       ) : tab === "dashboard" ? (
         <section className="mt-6 grid gap-6">
@@ -2412,11 +2738,6 @@ export default function Home() {
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle>Needs you</CardTitle>
-                  <CardDescription>
-                    {needsYou.length === 0
-                      ? "Nothing waiting on you."
-                      : `${needsYou.length} queue${needsYou.length === 1 ? "" : "s"} with work in them.`}
-                  </CardDescription>
                 </div>
                 <Button
                   className="shrink-0 whitespace-normal"
@@ -2431,8 +2752,9 @@ export default function Home() {
             </CardHeader>
             <CardContent className="grid gap-2 pt-0">
               {needsYou.length === 0 ? (
-                <div>
-                  <Button onClick={() => handleTabChange("shoot")}>
+                <div className="grid justify-items-start gap-3">
+                  <p className="text-sm text-muted-foreground">Nothing waiting on you.</p>
+                  <Button onClick={startNewShoot}>
                     <Camera /> New shoot
                   </Button>
                 </div>
@@ -2460,53 +2782,80 @@ export default function Home() {
             </CardContent>
           </Card>
 
-          {openFindRequests.length > 0 && (
+          {(openFindRequests.length > 0 || archivedFindRequests.length > 0) && (
             <Card id="find-requests" className="scroll-mt-24">
               <CardHeader>
                 <CardTitle>Find Requests</CardTitle>
-                <CardDescription>Open requests from the shop form, newest first.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 pt-0">
                 {openFindRequests.map((r) => (
-                  <div key={r.id} className="grid gap-1 border-b pb-4 last:border-b-0 last:pb-0">
+                  <div key={r.id} className="grid min-w-0 gap-1 border-b pb-4 last:border-b-0 last:pb-0">
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-                      <span className="min-w-0 flex-1 text-sm font-semibold">{r.looking_for}</span>
+                      <span className="min-w-0 flex-1 text-sm font-semibold break-words">{r.looking_for}</span>
                       {r.max_price !== null && (
                         <span className="shrink-0 text-sm font-semibold tabular-nums">up to ${Number(r.max_price).toLocaleString("en-AU", { maximumFractionDigits: 0 })}</span>
                       )}
                     </div>
-                    <p className="text-sm break-words text-muted-foreground">
-                      {r.name} · <a className="underline-offset-2 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>
-                      {r.phone ? ` · ${r.phone}` : ""}
+                    <p className="min-w-0 text-sm break-words text-muted-foreground">
+                      {r.name} ·{" "}
+                      <a className="underline-offset-2 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>
+                      {r.phone ? (
+                        <>
+                          {" · "}
+                          <a className="underline-offset-2 hover:underline" href={`tel:${r.phone.replace(/[^+0-9]/g, "")}`}>
+                            {r.phone}
+                          </a>
+                        </>
+                      ) : null}
                     </p>
-                    <p className="text-sm text-muted-foreground">
-                      {[r.category, `${r.condition} condition`, new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })]
+                    <p className="min-w-0 text-sm break-words text-muted-foreground">
+                      {[r.category, r.condition ? `${r.condition} condition` : "", new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {r.details && <p className="text-sm text-muted-foreground">{r.details}</p>}
+                    {r.details && <p className="min-w-0 text-sm break-words text-muted-foreground">{r.details}</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       {r.status === "awaiting-payment" ? (
                         <>
                           <Badge className="bg-brand text-brand-foreground">Found — awaiting payment</Badge>
-                          <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "paid")}>
+                          <Button size="sm" variant="outline" disabled={findBusy === r.id} onClick={() => void setFindRequestStatus(r.id, "paid")}>
                             Paid
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => void setFindRequestStatus(r.id, "open")}>
+                          <Button size="sm" variant="ghost" disabled={findBusy === r.id} onClick={() => void setFindRequestStatus(r.id, "open")}>
                             Back to open
                           </Button>
                         </>
                       ) : (
-                        <Button size="sm" variant="outline" onClick={() => void setFindRequestStatus(r.id, "awaiting-payment")}>
+                        <Button size="sm" variant="outline" disabled={findBusy === r.id} onClick={() => void setFindRequestStatus(r.id, "awaiting-payment")}>
                           Found it
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => void setFindRequestStatus(r.id, "closed")}>
+                      <Button size="sm" variant="ghost" disabled={findBusy === r.id} onClick={() => void setFindRequestStatus(r.id, "closed")}>
                         Close
                       </Button>
                     </div>
                   </div>
                 ))}
+                {archivedFindRequests.length > 0 && (
+                  <details className="min-w-0">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+                      Closed &amp; paid ({archivedFindRequests.length})
+                    </summary>
+                    <div className="grid gap-3 pt-2">
+                      {archivedFindRequests.map((r) => (
+                        <div key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                          <span className="min-w-0 flex-1 break-words">
+                            {r.looking_for}
+                            <span className="text-muted-foreground"> · {r.name} · {r.status}</span>
+                          </span>
+                          <Button size="sm" variant="ghost" disabled={findBusy === r.id} onClick={() => void setFindRequestStatus(r.id, "open")}>
+                            Reopen
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </CardContent>
             </Card>
           )}
@@ -2532,9 +2881,9 @@ export default function Home() {
           {/* Goal + money, compact. */}
           <Card>
             <CardHeader className="pb-2">
-              <CardDescription className="text-xs tracking-wide uppercase">
+              <p className="text-xs tracking-wide text-muted-foreground uppercase">
                 Sold towards the $50,000 goal
-              </CardDescription>
+              </p>
               <button
                 type="button"
                 onClick={() => jumpToChip("sold")}
@@ -2554,7 +2903,7 @@ export default function Home() {
                 <span className="text-muted-foreground">{aud(GOAL - dashboard.totalSold)} to go</span>
                 <span className="text-muted-foreground">2027 goal</span>
               </div>
-              <div className="grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 border-t pt-4 min-[420px]:grid-cols-3">
                 <button type="button" onClick={() => jumpToChip("listed")} className="group text-left">
                   <p className="flex items-center gap-1 text-xs text-muted-foreground">On the shelf <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
                   <p className="mt-0.5 font-semibold tabular-nums">
@@ -2563,10 +2912,6 @@ export default function Home() {
                       : "—"}
                     <span className="font-normal text-muted-foreground"> of what&apos;s left to sell</span>
                   </p>
-                </button>
-                <button type="button" onClick={() => jumpToChip("listed")} className="group text-left">
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">Listed value <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
-                  <p className="mt-0.5 font-semibold tabular-nums">{aud(dashboard.totalListedValue)}</p>
                 </button>
                 <button type="button" onClick={() => jumpToChip("all")} className="group text-left">
                   <p className="flex items-center gap-1 text-xs text-muted-foreground">Stock cost <ArrowRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" /></p>
@@ -2597,9 +2942,6 @@ export default function Home() {
                     <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                   </CardTitle>
                 </button>
-                <CardDescription>
-                  Sold price by month.{dashboard.totalSold === 0 ? " The bars fill in as sales land." : ""}
-                </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="flex h-36 items-end gap-2 sm:gap-3" role="img" aria-label={`Sales by month: ${dashboard.monthlySold.map((m) => `${m.label} ${aud(m.total)}`).join(", ")}`}>
@@ -2628,7 +2970,6 @@ export default function Home() {
                     <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                   </CardTitle>
                 </button>
-                <CardDescription>Latest sales, most recent first.</CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
                 {dashboard.recentSold.length === 0 ? (
@@ -2660,7 +3001,6 @@ export default function Home() {
             <Card className="lg:col-span-3">
               <CardHeader>
                 <CardTitle>By category</CardTitle>
-                <CardDescription>Sold, profit and time to sell — the buying brief.</CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
                 {dashboard.catPerf.length === 0 ? (
@@ -2670,7 +3010,13 @@ export default function Home() {
                     {dashboard.catPerf.map((c) => {
                       const max = Math.max(1, ...dashboard.catPerf.map((x) => x.soldAmt));
                       return (
-                        <div key={c.category} className="grid gap-1">
+                        <button
+                          key={c.category}
+                          type="button"
+                          className="grid min-w-0 gap-1 text-left"
+                          onClick={() => navigate(stockHash({ chip: "all", cat: c.category, platform: "All", age: "", q: "" }))}
+                          aria-label={`View ${c.category} in Stock`}
+                        >
                           <div className="flex min-w-0 items-baseline gap-3">
                             <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.category}</span>
                             <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(c.profitAmt)} profit</span>
@@ -2682,7 +3028,7 @@ export default function Home() {
                             {aud(c.soldAmt)} sold{c.margin !== null ? ` · ${c.margin.toFixed(0)}% margin` : ""}
                             {c.avgDays !== null ? ` · ${c.avgDays}d to sell` : ""} · {c.stockCount} in stock
                           </p>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -2700,7 +3046,24 @@ export default function Home() {
                     {dashboard.platformPerf.map((pl) => {
                       const max = Math.max(1, ...dashboard.platformPerf.map((x) => x.soldAmt));
                       return (
-                        <div key={pl.platform} className="grid gap-1">
+                        <button
+                          key={pl.platform}
+                          type="button"
+                          className="grid min-w-0 gap-1 text-left"
+                          disabled={pl.platform === "No platform recorded"}
+                          onClick={() =>
+                            navigate(
+                              stockHash({
+                                chip: pl.listedCount > 0 ? "listed" : "sold",
+                                cat: "All",
+                                platform: pl.platform,
+                                age: "",
+                                q: "",
+                              }),
+                            )
+                          }
+                          aria-label={`View ${pl.platform} items in Stock`}
+                        >
                           <div className="flex min-w-0 items-baseline gap-3">
                             <span className="min-w-0 flex-1 truncate text-sm font-medium">{pl.platform}</span>
                             <span className="shrink-0 text-sm font-semibold tabular-nums">{aud(pl.profitAmt)} profit</span>
@@ -2708,10 +3071,10 @@ export default function Home() {
                           <div className="h-2 overflow-hidden rounded-full bg-foreground/10">
                             <div className="h-full rounded-full bg-foreground" style={{ width: `${Math.max(2, (pl.soldAmt / max) * 100)}%` }} />
                           </div>
-                          <p className="text-xs text-muted-foreground tabular-nums">
-                            {aud(pl.soldAmt)} sold · {pl.listedCount} listed
-                          </p>
-                        </div>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {aud(pl.soldAmt)} sold · {pl.count} sale{pl.count === 1 ? "" : "s"} · {pl.listedCount} listed
+                          </span>
+                        </button>
                       );
                     })}
                     {dashboard.realisation !== null && (
@@ -2726,7 +3089,6 @@ export default function Home() {
               <Card>
                 <CardHeader>
                   <CardTitle>Listed stock ageing</CardTitle>
-                  <CardDescription>Asking value by days listed.</CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
                   <div className="grid gap-4">
@@ -2737,7 +3099,17 @@ export default function Home() {
                         <button
                           key={b.label}
                           type="button"
-                          onClick={() => jumpToChip(b.min >= 31 ? "stale" : "listed")}
+                          onClick={() =>
+                            navigate(
+                              stockHash({
+                                chip: "listed",
+                                cat: "All",
+                                platform: "All",
+                                age: `${b.min}-${b.max === Infinity ? "" : b.max}`,
+                                q: "",
+                              }),
+                            )
+                          }
                           className="grid gap-1 text-left"
                         >
                           <span className="flex min-w-0 items-baseline gap-3">
@@ -2750,7 +3122,7 @@ export default function Home() {
                               style={{ width: `${b.value > 0 ? Math.max(2, (b.value / max) * 100) : 0}%` }}
                             />
                           </span>
-                          <span className="text-xs text-muted-foreground tabular-nums">{b.count} items</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">{b.count} item{b.count === 1 ? "" : "s"}</span>
                         </button>
                       );
                     })}
@@ -2768,11 +3140,11 @@ export default function Home() {
                   Shoot your first batch, or load the two sample finds so you can see the layout.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button onClick={() => handleTabChange("shoot")}>
+                  <Button onClick={startNewShoot}>
                     <Camera /> New shoot
                   </Button>
-                  <Button variant="outline" onClick={loadSamples}>
-                    Load 2 sample items
+                  <Button variant="outline" disabled={busy === "samples"} onClick={loadSamples}>
+                    {busy === "samples" ? "Loading…" : "Load 2 sample items"}
                   </Button>
                 </div>
               </CardContent>
@@ -2803,7 +3175,6 @@ export default function Home() {
           <PhotoDropzone
             id="library-upload"
             label="Tap to upload photos, or drop them here"
-            hint="They land in the library, ready to attach to items"
             uploading={uploadingLibrary}
             onFiles={handleLibraryFiles}
           />
@@ -2811,16 +3182,17 @@ export default function Home() {
             {(
               [
                 ["all", `All (${library.length})`],
-                ["unused", `Not used yet (${unusedLibraryCount})`],
-                ["used", `Used (${library.length - unusedLibraryCount})`],
+                ["unused", shootSnapshotLoaded ? `Not used yet (${unusedLibraryCount})` : "Not used yet"],
+                ["used", shootSnapshotLoaded ? `Used (${library.length - unusedLibraryCount})` : "Used"],
               ] as const
             ).map(([id, label]) => (
               <Button
                 key={id}
                 variant={libraryFilter === id ? "default" : "outline"}
                 size="sm"
-                className="rounded-full"
-                onClick={() => setLibraryFilter(id)}
+                className="rounded-full whitespace-normal"
+                aria-pressed={libraryFilter === id}
+                onClick={() => navigate(id === "all" ? "#photos" : `#photos?filter=${id}`)}
               >
                 {label}
               </Button>
@@ -2849,79 +3221,194 @@ export default function Home() {
           </div>
           {loaded && library.length === 0 && !uploadingLibrary && (
             <Card className="mt-4 border-dashed">
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                No photos in the library yet. Upload a batch above — for example, everything from tomorrow’s
-                shoot.
+              <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+                <p className="text-sm text-muted-foreground">No photos in the library yet.</p>
+                <Button onClick={startNewShoot}>
+                  <Camera /> New shoot
+                </Button>
               </CardContent>
             </Card>
           )}
-          <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
-            {library
-              .filter((p) =>
-                libraryFilter === "all"
-                  ? true
-                  : libraryFilter === "used"
-                    ? usedPhotoUrls.has(p.url)
-                    : !usedPhotoUrls.has(p.url),
-              )
-              .map((p) => {
-                const owner = items.find((i) => i.photos.includes(p.url));
-                return (
-                  <span
-                    key={p.id}
-                    className={`group relative overflow-hidden rounded-lg border ${librarySelect?.has(p.id) ? "ring-2 ring-brand" : ""}`}
-                  >
-                    <a
-                      href={p.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label="View photo full size"
-                      onClick={(e) => {
-                        if (librarySelect) {
-                          e.preventDefault();
-                          setLibrarySelect((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(p.id)) next.delete(p.id);
-                            else next.add(p.id);
-                            return next;
-                          });
-                        }
-                      }}
+          {(() => {
+            const shown = library.filter((photo) =>
+              libraryFilter === "all" ? true : libraryFilter === "used" ? photoUsed(photo) : !photoUsed(photo),
+            );
+            if (library.length > 0 && shown.length === 0) {
+              return (
+                <Card className="mt-4 border-dashed">
+                  <CardContent className="grid justify-items-center gap-3 py-10 text-center">
+                    <p className="text-sm text-muted-foreground">
+                      {libraryFilter === "unused" ? "Every photo is used." : "No used photos yet."}
+                    </p>
+                    <Button variant="outline" onClick={() => navigate("#photos")}>
+                      Show all photos
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            }
+            return (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+                {shown.map((photo) => {
+                  const owner = items.find((i) => i.photos.includes(photo.url));
+                  const shootOwner = homeShootItems.find((i) => i.photoIds.includes(photo.id));
+                  const batchOwner = homeBatches.find((b) => b.photoIds.includes(photo.id));
+                  const usedLabel = owner
+                    ? owner.title
+                    : shootOwner
+                      ? shootOwner.title || "In a shoot batch"
+                      : batchOwner
+                        ? batchOwner.name
+                        : "Not used yet";
+                  const selectedPhoto = librarySelect?.has(photo.id);
+                  return (
+                    <div
+                      key={photo.id}
+                      className={`grid min-w-0 overflow-hidden rounded-lg border bg-muted ${selectedPhoto ? "ring-2 ring-brand" : ""}`}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={p.url} alt="Library photo" loading="lazy" className="aspect-square w-full object-cover" />
-                    </a>
-                    {librarySelect && (
-                      <span
-                        className={`absolute top-1 left-1 flex size-6 items-center justify-center rounded-full text-xs font-bold ${librarySelect.has(p.id) ? "bg-brand text-brand-foreground" : "bg-black/45 text-white"}`}
-                      >
-                        {librarySelect.has(p.id) ? <Check className="size-3.5" /> : ""}
-                      </span>
-                    )}
-                    {owner && !librarySelect && (
                       <button
                         type="button"
-                        onClick={() => openItem(owner.id)}
-                        title={owner.title}
-                        className="absolute right-1 bottom-1 left-1 truncate rounded-md bg-black/65 px-1.5 py-1 text-left text-[11px] font-medium text-white"
+                        aria-label={librarySelect ? `${selectedPhoto ? "Deselect" : "Select"} photo` : "View photo full size"}
+                        aria-pressed={librarySelect ? Boolean(selectedPhoto) : undefined}
+                        className="relative block aspect-square w-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        onClick={() => {
+                          if (librarySelect) {
+                            setLibrarySelect((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(photo.id)) next.delete(photo.id);
+                              else next.add(photo.id);
+                              return next;
+                            });
+                          } else {
+                            window.open(photo.url, "_blank", "noreferrer");
+                          }
+                        }}
                       >
-                        {owner.title}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo.url} alt="Library photo" loading="lazy" className="absolute inset-0 h-full w-full bg-white object-cover" />
+                        {librarySelect && (
+                          <span
+                            className={`absolute top-1 left-1 flex size-7 items-center justify-center rounded-full text-xs font-bold ${selectedPhoto ? "bg-brand text-brand-foreground" : "bg-black/45 text-white"}`}
+                          >
+                            {selectedPhoto ? <Check className="size-4" /> : ""}
+                          </span>
+                        )}
                       </button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="absolute top-1 right-1 size-7 rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-70 hover:bg-black/70 hover:text-white"
-                      onClick={() => deleteLibraryPhoto(p)}
-                      title="Remove from library"
-                      aria-label="Remove photo from library"
-                    >
-                      <X className="size-3.5" />
-                    </Button>
+                      <div className="flex min-w-0 items-center gap-1 bg-background py-1 pr-1 pl-2">
+                        {owner ? (
+                          <button
+                            type="button"
+                            onClick={() => openItem(owner.id)}
+                            title={owner.title}
+                            className="min-h-11 min-w-0 flex-1 truncate text-left text-xs font-medium hover:underline"
+                          >
+                            {usedLabel}
+                          </button>
+                        ) : (
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={usedLabel}>
+                            {usedLabel}
+                          </span>
+                        )}
+                        {!librarySelect && (
+                          <Button
+                            variant="ghost"
+                            className="size-11 shrink-0"
+                            aria-label="Photo actions — attach to an item, start an item, or remove"
+                            onClick={() => {
+                              setAttachSearch("");
+                              setAttachPhoto(photo);
+                            }}
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {/* Attach / start-item / remove — the library is not a dead end (#15). */}
+          <Dialog open={attachPhoto !== null} onOpenChange={(open) => !open && setAttachPhoto(null)}>
+            <DialogContent className="w-full max-w-[calc(100%-1rem)] min-w-0 sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Photo</DialogTitle>
+              </DialogHeader>
+              {attachPhoto && (
+                <div className="grid min-w-0 gap-3">
+                  <span className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={attachPhoto.url} alt="Library photo" className="h-full w-full bg-white object-contain p-2" />
                   </span>
-                );
-              })}
-          </div>
+                  <Button
+                    className="w-full justify-start whitespace-normal"
+                    onClick={() => {
+                      const url = attachPhoto.url;
+                      setAttachPhoto(null);
+                      openAdd(url);
+                    }}
+                  >
+                    <Plus /> New item from this photo
+                  </Button>
+                  <div className="grid min-w-0 gap-1.5">
+                    <Label htmlFor="attach-search">Attach to an item</Label>
+                    <Input
+                      id="attach-search"
+                      value={attachSearch}
+                      onChange={(e) => setAttachSearch(e.target.value)}
+                      placeholder="Search stock…"
+                      className="min-w-0"
+                    />
+                  </div>
+                  <div className="grid max-h-[36dvh] min-w-0 gap-1 overflow-y-auto">
+                    {items
+                      .filter((i) => !isSold(i))
+                      .filter((i) => !attachSearch.trim() || i.title.toLowerCase().includes(attachSearch.trim().toLowerCase()))
+                      .slice(0, 30)
+                      .map((item) => {
+                        const already = item.photos.includes(attachPhoto.url);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            disabled={already}
+                            className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted/60 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            onClick={() => {
+                              const url = attachPhoto.url;
+                              void saveItem({ ...item, photos: [...item.photos, url] }).then((ok) => {
+                                if (!ok) return;
+                                setAttachPhoto(null);
+                                toast.success(`Attached to “${item.title}”`, {
+                                  action: { label: "Open item", onClick: () => openItem(item.id) },
+                                });
+                              });
+                            }}
+                          >
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {already ? "Already attached" : `${item.photos.length} photo${item.photos.length === 1 ? "" : "s"}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start whitespace-normal text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => {
+                      const photo = attachPhoto;
+                      setAttachPhoto(null);
+                      deleteLibraryPhoto(photo);
+                    }}
+                  >
+                    <Trash2 /> Remove from library
+                  </Button>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
         </section>
       ) : tab === "shoot" ? (
         <ShootFlow
@@ -2929,9 +3416,13 @@ export default function Home() {
           library={library}
           onLibraryChange={addLibraryPhotos}
           saveItem={saveItem}
-          patchItem={patchItem}
-          onSendEbayDraft={sendEbayDraft}
-          onPublishEbay={publishEbay}
+          routeBatchId={shootRoute.batchId}
+          routeStage={shootRoute.stage}
+          onRoute={(batchId, stage, replace) =>
+            navigate(batchId ? `#shoot/${encodeURIComponent(batchId)}/${stage}` : "#shoot", replace)
+          }
+          pendingNewShoot={pendingNewShoot}
+          onPendingNewShootConsumed={() => setPendingNewShoot(false)}
         />
       ) : (
         <section className="mt-6">
@@ -2941,10 +3432,24 @@ export default function Home() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onBlur={() => navigate(stockHash({ q: search }), true)}
                 placeholder="Search your stock…"
                 aria-label="Search stock"
-                className="pl-9"
+                className="pr-12 pl-9"
               />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-0 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setSearch("");
+                    navigate(stockHash({ q: "" }), true);
+                  }}
+                >
+                  <X className="size-4" />
+                </button>
+              )}
             </div>
             <Button
               className="shrink-0 whitespace-normal"
@@ -2956,75 +3461,94 @@ export default function Home() {
               <Banknote /> Record sale
             </Button>
           </div>
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {CHIPS.map((c) => (
               <Button
                 key={c.id}
                 variant={chip === c.id ? "default" : "outline"}
                 size="sm"
-                className="shrink-0 rounded-full"
-                onClick={() => setChip(c.id)}
+                className="shrink-0 rounded-full whitespace-normal"
+                aria-pressed={chip === c.id}
+                onClick={() => navigate(stockHash({ chip: c.id, age: c.id === "listed" ? undefined : "" }))}
               >
                 {c.label}
                 {c.id === "needs-photo" && dashboard.needsPhoto > 0 ? ` (${dashboard.needsPhoto})` : ""}
+                {c.id === "needs-price" && dashboard.unpriced > 0 ? ` (${dashboard.unpriced})` : ""}
                 {c.id === "to-list" && dashboard.toList > 0 ? ` (${dashboard.toList})` : ""}
                 {c.id === "stale" && dashboard.staleCount > 0 ? ` (${dashboard.staleCount})` : ""}
                 {c.id === "listed" && listedItemsCount > 0 ? ` (${listedItemsCount})` : ""}
                 {c.id === "sold" && dashboard.soldCount > 0 ? ` (${dashboard.soldCount})` : ""}
               </Button>
             ))}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <Label htmlFor="cat-filter" className="text-muted-foreground">
-              Category
-            </Label>
-            <Select value={catFilter} onValueChange={(v) => v && setCatFilter(v)}>
-              <SelectTrigger id="cat-filter" className="w-[160px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All</SelectItem>
-                {CATEGORIES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Label htmlFor="sort-select" className="text-muted-foreground">
-              Sort
-            </Label>
-            <Select value={sort} onValueChange={(v) => v && setSort(v)}>
-              <SelectTrigger id="sort-select" className="w-[180px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="newest">Newest first</SelectItem>
-                <SelectItem value="oldest-listed">Oldest listed first</SelectItem>
-                <SelectItem value="highest-profit">Highest profit first</SelectItem>
-              </SelectContent>
-            </Select>
-            <span className="ml-auto">
+            <span className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="cat-filter" className="text-muted-foreground">
+                Category
+              </Label>
+              <Select
+                value={catFilter}
+                onValueChange={(v) => v && navigate(stockHash({ cat: v }))}
+              >
+                <SelectTrigger id="cat-filter" className="min-h-11 w-[160px] min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All</SelectItem>
+                  {CATEGORIES.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Label htmlFor="sort-select" className="text-muted-foreground">
+                Sort
+              </Label>
+              <Select value={sort} onValueChange={(v) => v && navigate(stockHash({ sort: v }))}>
+                <SelectTrigger id="sort-select" className="min-h-11 w-[180px] min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="newest">Newest first</SelectItem>
+                  <SelectItem value="oldest-listed">Oldest listed first</SelectItem>
+                  <SelectItem value="highest-profit">Highest profit first</SelectItem>
+                  <SelectItem value="price-high">Price: high to low</SelectItem>
+                  <SelectItem value="price-low">Price: low to high</SelectItem>
+                  <SelectItem value="title">Title A–Z</SelectItem>
+                </SelectContent>
+              </Select>
+            </span>
+            <span className="ml-auto text-sm text-muted-foreground tabular-nums">
               {visible.length} item{visible.length === 1 ? "" : "s"}
             </span>
           </div>
-
-          {!loaded && (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Card key={i} className="overflow-hidden p-0">
-                  <Skeleton className="aspect-[4/3] w-full rounded-none" />
-                  <CardContent className="grid gap-2 px-4 pt-4 pb-4">
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-4 w-1/2" />
-                    <Skeleton className="h-4 w-full" />
-                  </CardContent>
-                </Card>
-              ))}
+          {(platformFilter !== "All" || ageFilter) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {platformFilter !== "All" && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full whitespace-normal"
+                  onClick={() => navigate(stockHash({ platform: "All" }))}
+                  aria-label={`Clear ${platformFilter} filter`}
+                >
+                  {platformFilter} <X className="size-3.5" />
+                </Button>
+              )}
+              {ageFilter && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full whitespace-normal"
+                  onClick={() => navigate(stockHash({ age: "" }))}
+                  aria-label="Clear ageing filter"
+                >
+                  Listed {ageFilter.label} <X className="size-3.5" />
+                </Button>
+              )}
             </div>
           )}
 
-          {loaded && items.length === 0 && (
+          {items.length === 0 && (
             <Card className="mt-6 border-dashed">
               <CardContent className="grid justify-items-center gap-3 py-10 text-center">
                 <h2 className="text-lg font-semibold">Your inventory is empty</h2>
@@ -3032,128 +3556,133 @@ export default function Home() {
                   Add your first item, or load the two sample finds so you can see the layout.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button onClick={openAdd}>
+                  <Button onClick={() => openAdd()}>
                     <Plus /> Add first item
                   </Button>
-                  <Button variant="outline" onClick={loadSamples}>
-                    Load 2 sample items
+                  <Button variant="outline" disabled={busy === "samples"} onClick={loadSamples}>
+                    {busy === "samples" ? "Loading…" : "Load 2 sample items"}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Samples: Ice-Busters sno-cone maker ($20) and 5 vintage Coca-Cola Yo Yos ($25). Clearly
-                  marked as samples, and deletable.
-                </p>
               </CardContent>
             </Card>
           )}
-
-          {loaded && visible.length === 0 && items.length > 0 && (
+          {visible.length === 0 && items.length > 0 && (
             <Card className="mt-6 border-dashed">
               <CardContent className="grid justify-items-center gap-3 py-10 text-center text-sm text-muted-foreground">
-                <p>No items match those filters. Try clearing the search or filters.</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearch("");
-                    setChip("all");
-                    setCatFilter("All");
-                  }}
-                >
+                <p>No items match those filters.</p>
+                <Button variant="outline" size="sm" onClick={() => navigate("#stock")}>
                   Clear search &amp; filters
                 </Button>
               </CardContent>
             </Card>
           )}
-
           <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {visible.map((item) => {
               const stale = isStale(item);
               const listedDays = daysListed(item);
+              const itemTakedowns = PLATFORM_NAMES.filter((pl) => item.platforms[pl]?.needsTakedown);
+              const itemPartSold = PLATFORM_NAMES.filter((pl) => item.platforms[pl]?.staleSince);
+              const price = isSold(item) ? item.soldPrice : item.askingPrice;
               return (
-                <Card
-                  key={item.id}
-                  className="cursor-pointer overflow-hidden p-0 transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Open ${item.title}`}
-                  onClick={() => openItem(item.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      openItem(item.id);
-                    }
-                  }}
-                >
-                  <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-white">
+                <Card key={item.id} className="flex min-w-0 flex-col overflow-hidden p-0 transition-shadow hover:shadow-md">
+                  <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-muted">
+                    <button
+                      type="button"
+                      aria-label={`Open ${item.title}`}
+                      onClick={() => openItem(item.id)}
+                      className="absolute inset-0 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      {item.photos.length > 0 ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.photos[0]}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full bg-white object-contain p-2"
+                        />
+                      ) : (
+                        <Camera className="size-8 text-muted-foreground/50" aria-hidden />
+                      )}
+                    </button>
                     <Button
                       variant="ghost"
-                      size="icon-sm"
                       aria-label={`Actions for ${item.title}`}
                       title="Actions"
-                      className="absolute top-1.5 right-1.5 z-10 size-8 rounded-full bg-black/45 text-white hover:bg-black/70 hover:text-white"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCardMenuFor(item);
-                      }}
-                      onKeyDown={(e) => e.stopPropagation()}
+                      className="absolute top-1 right-1 z-10 size-11 rounded-full bg-black/60 text-white hover:bg-black/80 hover:text-white"
+                      onClick={() => setCardMenuFor(item)}
                     >
-                      <MoreHorizontal className="size-4" />
+                      <MoreHorizontal className="size-5" />
                     </Button>
-                    {item.photos.length > 0 ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.photos[0]}
-                        alt={item.title}
-                        loading="lazy"
-                        className="h-full w-full object-contain p-2"
-                      />
-                    ) : (
-                      <Camera className="size-8 text-neutral-300" aria-label="No photo yet" />
-                    )}
                   </div>
-                  <CardContent className="grid gap-1.5 px-4 pt-4 pb-4">
-                    <h3 className="line-clamp-2 min-h-10 leading-snug font-semibold">{item.title}</h3>
-                    <p className="text-sm">
+                  <CardContent className="flex min-w-0 flex-1 flex-col gap-1.5 px-4 pt-4 pb-4">
+                    <button
+                      type="button"
+                      onClick={() => openItem(item.id)}
+                      className="min-w-0 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      <h3 className="line-clamp-2 min-h-10 leading-snug font-semibold break-words">{item.title}</h3>
+                    </button>
+                    <p className="min-h-5 text-sm">
                       <span className="font-semibold tabular-nums">
-                        {deriveItemStatus(item) === "Sold" ? aud(item.soldPrice) : aud(item.askingPrice)}
+                        {price > 0 ? aud(price) : "No price"}
                       </span>
                       <span className="text-muted-foreground tabular-nums">
-                        {item.cost > 0 ? ` · paid ${aud(item.cost)}` : ""}
+                        {item.cost > 0 && !item.costUnknown ? ` · paid ${aud(item.cost)}` : ""}
                         {listedDays !== null && deriveItemStatus(item) === "Listed" ? ` · ${listedDays}d listed` : ""}
                       </span>
                     </p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       {PLATFORM_NAMES.map((platform) => {
                         const status = item.platforms[platform]?.status;
-                        const live = status === "Listed";
-                        const soldOn = status === "Sold";
+                        const flag = item.platforms[platform]?.needsTakedown
+                          ? " — take down, sold elsewhere"
+                          : item.platforms[platform]?.staleSince
+                            ? " — part sold, update listing"
+                            : "";
                         return (
-                          <span key={platform} className="flex items-center gap-1" title={`${platform}: ${status ?? "Not listed"}`}>
+                          <span
+                            key={platform}
+                            className="flex items-center gap-1"
+                            role="img"
+                            aria-label={`${platform}: ${status ?? "Not listed"}${flag}`}
+                            title={`${platform}: ${status ?? "Not listed"}${flag}`}
+                          >
                             <span
+                              aria-hidden
                               className={cn(
                                 "size-2 rounded-full",
-                                soldOn ? "bg-brand" : live ? "bg-emerald-500" : "bg-muted-foreground/30",
+                                flag
+                                  ? "bg-brand"
+                                  : status === "Sold"
+                                    ? "bg-brand"
+                                    : status === "Listed"
+                                      ? "bg-emerald-500"
+                                      : "bg-muted-foreground/30",
                               )}
                             />
                             {platform}
                           </span>
                         );
                       })}
-                      {item.ebayDraftStatus === "draft" && (
-                        <span className="font-medium text-brand">eBay draft</span>
-                      )}
                     </div>
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      <Badge variant={deriveItemStatus(item) === "Sold" ? "default" : "secondary"}>
-                        {stageLabel(item)}
-                      </Badge>
+                    <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                      <Badge variant={isSold(item) ? "default" : "secondary"}>{stageLabel(item)}</Badge>
                       {item.isSample && <Badge variant="outline">Sample</Badge>}
                       {stale && (
                         <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-950">
                           Stale {listedDays}d
                         </Badge>
                       )}
+                      {itemTakedowns.map((platform) => (
+                        <Badge key={`td-${platform}`} className="bg-brand text-brand-foreground">
+                          Take down {platform}
+                        </Badge>
+                      ))}
+                      {itemPartSold.map((platform) => (
+                        <Badge key={`ps-${platform}`} className="bg-brand text-brand-foreground">
+                          Part sold — update {platform} listing
+                        </Badge>
+                      ))}
                     </div>
                   </CardContent>
                 </Card>
@@ -3163,11 +3692,24 @@ export default function Home() {
         </section>
       )}
 
-      <footer className="mt-12 flex items-center justify-between border-t pt-5 pb-28 text-[13px] text-muted-foreground lg:pb-8">
+      <footer className="mt-12 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-5 pb-28 text-[13px] text-muted-foreground lg:pb-8">
         <p>Nice Find · Workbench</p>
-        <a href="/api/logout" className="font-medium text-brand underline-offset-4 hover:underline">
-          Lock app
-        </a>
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center font-medium hover:text-foreground hover:underline"
+            onClick={() => handleTabChange("photos")}
+          >
+            Photo library
+          </button>
+          <ThemeToggle />
+          <a
+            href="/api/logout"
+            className="inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline"
+          >
+            Lock app
+          </a>
+        </span>
       </footer>
 
       <AlertDialog
@@ -3199,7 +3741,7 @@ export default function Home() {
         <MobileNav
           tab={tab as SidebarTab}
           onNavigate={(next) => handleTabChange(next)}
-          photoCount={unusedLibraryCount}
+          urgentCount={loaded && !loadError ? urgentCount : 0}
         />
       </SidebarInset>
     </SidebarProvider>

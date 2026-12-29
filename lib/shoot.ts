@@ -22,10 +22,10 @@
  */
 
 import type { Category, Item, PlatformName } from "./types";
-import { aud, emptyItem, emptyPlatforms, normaliseCategory } from "./types";
+import { aud, emptyItem, emptyPlatforms, normaliseCategory, todayLocal } from "./types";
 import { getSupabase } from "./supabase";
 import { compStats, lowestAccept, platformNets, suggestedList, FEE_PRESETS, type SoldComp, type PriceStrategy } from "./pricing";
-import { depopDescription, ebayDescription, marketplaceDescription, vintedDescription } from "./platformCopy";
+import { depopDescription, ebayDescription, marketplaceDescription, sanitizeStoredCopy } from "./platformCopy";
 
 export const SHOOT_BATCHES_KEY = "nice-find-shoot-batches-v1";
 export const SHOOT_ITEMS_KEY = "nice-find-shoot-items-v1";
@@ -42,8 +42,11 @@ export const SHOOT_STAGES = [
 
 export type ShootStageId = (typeof SHOOT_STAGES)[number]["id"];
 
-export type ShootPlatform = PlatformName | "Vinted";
-export const SHOOT_PLATFORMS: ShootPlatform[] = ["eBay", "Marketplace", "Depop", "Vinted"];
+/** Vinted is watch-only and out of the flow (29 Dec UX review #17) —
+ *  Shoot platforms are exactly the Stock platforms. Old rows may still
+ *  carry a Vinted cell/copy in jsonb; the mappers ignore it. */
+export type ShootPlatform = PlatformName;
+export const SHOOT_PLATFORMS: ShootPlatform[] = ["eBay", "Marketplace", "Depop"];
 
 export type PlatformCellStatus =
   | "not-started"
@@ -327,13 +330,12 @@ export function emptyShootItem(batchId: string, photoIds: string[]): ShootItem {
     feeModelId: "ebay-free",
     comps: [],
     masterDescription: "",
-    copy: { eBay: "", Marketplace: "", Depop: "", Vinted: "" },
-    copyEdited: { eBay: false, Marketplace: false, Depop: false, Vinted: false },
+    copy: { eBay: "", Marketplace: "", Depop: "" },
+    copyEdited: { eBay: false, Marketplace: false, Depop: false },
     platforms: {
       eBay: emptyPlatformCell(),
       Marketplace: emptyPlatformCell(),
       Depop: emptyPlatformCell(),
-      Vinted: emptyPlatformCell(),
     },
     linkedItemId: "",
     approved: false,
@@ -349,14 +351,14 @@ export function emptyShootItem(batchId: string, photoIds: string[]): ShootItem {
 }
 
 export function emptyShootBatch(): ShootBatch {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
   return {
     id: newShootId("batch"),
-    name: "",
+    name: `Shoot — ${today}`,
     shootDate: today,
     defaultPostage: 0,
     photoIds: [],
-    stage: "setup",
+    stage: "upload",
     status: "draft",
     handedOverAt: "",
     groupsConfirmed: false,
@@ -545,7 +547,6 @@ export function fromShootItemRow(row: Record<string, unknown>): ShootItem {
     eBay: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.eBay) as Partial<PlatformCell>) },
     Marketplace: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Marketplace) as Partial<PlatformCell>) },
     Depop: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Depop) as Partial<PlatformCell>) },
-    Vinted: { ...emptyPlatformCell(), ...(asRecord(platformsRaw.Vinted) as Partial<PlatformCell>) },
   } as ShootItem["platforms"];
   return {
     id: String(row.id ?? ""),
@@ -575,13 +576,11 @@ export function fromShootItemRow(row: Record<string, unknown>): ShootItem {
       eBay: String(copyRaw.eBay ?? ""),
       Marketplace: String(copyRaw.Marketplace ?? ""),
       Depop: String(copyRaw.Depop ?? ""),
-      Vinted: String(copyRaw.Vinted ?? ""),
     },
     copyEdited: {
       eBay: Boolean(copyEditedRaw.eBay ?? false),
       Marketplace: Boolean(copyEditedRaw.Marketplace ?? false),
       Depop: Boolean(copyEditedRaw.Depop ?? false),
-      Vinted: Boolean(copyEditedRaw.Vinted ?? false),
     },
     platforms,
     linkedItemId: String(row.linked_item_id ?? ""),
@@ -762,11 +761,21 @@ export function needsGroupingCall(item: ShootItem): boolean {
   return item.groupUnsure || item.groupConfidence === "low";
 }
 
-/** Items sorted for review: "needs your call" first, then low confidence,
- *  then the rest in shoot order. */
+/** Items sorted for review — exceptions first (29 Dec UX review #17):
+ *  needs-your-call, then low-confidence / unsure / not-ready, then ready,
+ *  approved last. Shoot order breaks ties. */
 export function sortForReview(items: ShootItem[]): ShootItem[] {
-  const score = (i: ShootItem) => (needsGroupingCall(i) ? 0 : i.groupConfidence === "medium" ? 1 : 2);
-  return [...items].sort((a, b) => score(a) - score(b));
+  const score = (i: ShootItem) => {
+    if (i.approved) return 4;
+    if (needsGroupingCall(i)) return 0;
+    if ((i.ai.confidence !== null && i.ai.confidence < 50) || i.ai.unsureAbout.trim()) return 1;
+    if (!isReady(i)) return 2;
+    return 3;
+  };
+  return items
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => score(a.item) - score(b.item) || a.idx - b.idx)
+    .map(({ item }) => item);
 }
 
 /** The Stage 5 gate: an item can only be approved when every row is green.
@@ -849,15 +858,15 @@ export function toTempItem(item: ShootItem, pickup: string): Item {
   };
 }
 
-/** Generate all four platform copies in one go. Human-edited copies are
- *  never overwritten — only empty / AI-written ones are regenerated. */
+/** Generate all three platform copies in one go. Human-edited copies are
+ *  never overwritten — only empty / AI-written ones are regenerated.
+ *  Runs automatically on approve (29 Dec UX review #17). */
 export function generateAllCopy(item: ShootItem, pickup: string): Record<ShootPlatform, string> {
   const temp = toTempItem(item, pickup);
   const next = { ...item.copy };
   if (!item.copyEdited.eBay) next.eBay = ebayDescription(temp);
   if (!item.copyEdited.Marketplace) next.Marketplace = marketplaceDescription(temp);
   if (!item.copyEdited.Depop) next.Depop = depopDescription(temp);
-  if (!item.copyEdited.Vinted) next.Vinted = vintedDescription(temp);
   return next;
 }
 
@@ -943,7 +952,7 @@ export function applyAiDraft(item: ShootItem, draft: AiDraftImport): ShootItem {
   };
 }
 
-/* ---------------- export pack (Depop / Vinted) ---------------- */
+/* ---------------- export pack ---------------- */
 
 /** The copy-paste pack for platforms with no listing API. One file per item:
  *  title, price, per-platform copy, and photo URLs in order. */
@@ -951,22 +960,20 @@ export function exportPackText(item: ShootItem, photoUrls: string[]): string {
   const lines: string[] = [
     `Nice Find — ${item.title}`,
     ``,
-    `Price: ${aud(item.price)}${item.lowestAccept > 0 ? ` · Lowest accept: ${aud(item.lowestAccept)}` : ""}`,
+    // No floor price in the pack — it is copy-paste material (#2).
+    `Price: ${aud(item.price)}`,
     item.eraBrand ? `Era / brand: ${item.eraBrand}` : "",
     item.condition ? `Condition: ${item.condition}` : "",
     item.completeness ? `Includes: ${item.completeness}` : "",
     ``,
     `--- eBay ---`,
-    item.copy.eBay || "(not written yet)",
+    sanitizeStoredCopy(item.copy.eBay || "") || "(not written yet)",
     ``,
     `--- Facebook Marketplace ---`,
-    item.copy.Marketplace || "(not written yet)",
+    sanitizeStoredCopy(item.copy.Marketplace || "") || "(not written yet)",
     ``,
     `--- Depop ---`,
-    item.copy.Depop || "(not written yet)",
-    ``,
-    `--- Vinted ---`,
-    item.copy.Vinted || "(not written yet)",
+    sanitizeStoredCopy(item.copy.Depop || "") || "(not written yet)",
     ``,
     `--- Photos (in order, hero first) ---`,
     ...photoUrls.map((u, i) => `${i + 1}. ${u}`),
